@@ -27,6 +27,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="traceability-fixture-") as directory:
         root = Path(directory)
         files = {
+            "Cargo.lock": (REPO / "Cargo.lock").read_text(),
             "Cargo.toml": '[workspace]\nresolver="3"\nmembers=["api", "consumer"]\n',
             "api/Cargo.toml": '[package]\nname="boundary-api"\nversion="0.1.0"\nedition="2024"\n[dev-dependencies]\ntraceability={package="traceability-attributes",path=' + json.dumps(str(REPO / "tools/traceability-attributes")) + '}\n[[test]]\nname="reused"\npath="tests/reused.rs"\n[[test]]\nname="reused_again"\npath="tests/reused.rs"\n',
             "api/build.rs": 'fn main() { let out=std::env::var("OUT_DIR").unwrap(); std::fs::write(std::path::Path::new(&out).join("generated.rs"), "pub fn generated() -> u32 { calculate() }\\n").unwrap(); }',
