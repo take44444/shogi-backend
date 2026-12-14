@@ -1,4 +1,4 @@
-//! Version-two JSON notifications over Valkey Pub/Sub. A PUBLISH response
+//! Versioned JSON notifications over Valkey Pub/Sub. A PUBLISH response
 //! confirms acceptance, not subscriber delivery or durable storage.
 #![warn(missing_docs)]
 use async_trait::async_trait;
@@ -7,12 +7,12 @@ use game_application::{
     PublishError, RequestId, UserId,
 };
 use redis::{PushInfo, PushKind, Value};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use shogi_domain::{FinishReason, GameResult, Player};
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 
-/// A decoded, validated version-two notification.
+/// A decoded and validated notification.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Notification(pub CommittedEvent);
 
@@ -108,7 +108,16 @@ struct Incoming {
     user_id: Option<String>,
     movement: Option<String>,
     in_check: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_legal_moves")]
+    legal_moves: Option<Vec<String>>,
     result: Option<IncomingResult>,
+}
+
+fn deserialize_legal_moves<'de, D>(deserializer: D) -> Result<Option<Vec<String>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Vec::deserialize(deserializer).map(Some)
 }
 
 #[derive(Deserialize)]
@@ -123,11 +132,15 @@ pub fn decode_notification(
     bytes: &[u8],
     expected_game: &GameId,
 ) -> Result<Notification, DecodeError> {
-    if bytes.len() > 4096 {
+    if bytes.len() > 16 * 1024 {
         return Err(DecodeError);
     }
     let incoming: Incoming = serde_json::from_slice(bytes).map_err(|_| DecodeError)?;
-    if incoming.schema_version != 2 || incoming.seq == 0 || incoming.seq > i64::MAX as u64 {
+    if !matches!(incoming.schema_version, 2 | 3)
+        || (incoming.schema_version == 2 && bytes.len() > 4096)
+        || incoming.seq == 0
+        || incoming.seq > i64::MAX as u64
+    {
         return Err(DecodeError);
     }
     let game_id = GameId::new(incoming.game_id).map_err(|_| DecodeError)?;
@@ -160,24 +173,42 @@ pub fn decode_notification(
             })
         })
         .transpose()?;
-    let event = match incoming.kind.as_str() {
-        "move_committed" => {
+    let event = match (
+        incoming.kind.as_str(),
+        incoming.schema_version,
+        incoming.legal_moves,
+    ) {
+        ("move_committed", 2, legal_moves @ None)
+        | ("move_committed", 3, legal_moves @ Some(_)) => {
             let movement = incoming
                 .movement
                 .ok_or(DecodeError)?
                 .parse()
                 .map_err(|_| DecodeError)?;
             let in_check = incoming.in_check.ok_or(DecodeError)?;
-            if result.is_some_and(|r| r.reason != FinishReason::Checkmate || !in_check) {
+            if result.is_some_and(|r| {
+                r.reason != FinishReason::Checkmate
+                    || !in_check
+                    || legal_moves.as_ref().is_some_and(|moves| !moves.is_empty())
+            }) {
                 return Err(DecodeError);
             }
+            let legal_moves = legal_moves
+                .map(|moves| {
+                    moves
+                        .iter()
+                        .map(|usi| usi.parse().map_err(|_| DecodeError))
+                        .collect()
+                })
+                .transpose()?;
             DomainEvent::MoveCommitted {
                 movement,
                 in_check,
+                legal_moves,
                 result,
             }
         }
-        "game_finished" => {
+        ("game_finished", 2, None) => {
             if incoming.movement.is_some() || incoming.in_check.is_some() {
                 return Err(DecodeError);
             }
@@ -376,16 +407,26 @@ struct Envelope<'a> {
     movement: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     in_check: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    legal_moves: Option<Vec<String>>,
     result: Option<ResultDto>,
 }
 fn encode(event: &CommittedEvent) -> Result<Vec<u8>, PublishError> {
-    let (movement, in_check, result) = match event.event {
+    let (movement, in_check, legal_moves, result) = match &event.event {
         DomainEvent::MoveCommitted {
             movement,
             in_check,
+            legal_moves,
             result,
-        } => (Some(movement.to_string()), Some(in_check), result),
-        DomainEvent::GameFinished { result } => (None, None, Some(result)),
+        } => (
+            Some(movement.to_string()),
+            Some(*in_check),
+            legal_moves
+                .as_ref()
+                .map(|moves| moves.iter().map(ToString::to_string).collect()),
+            *result,
+        ),
+        DomainEvent::GameFinished { result } => (None, None, None, Some(*result)),
     };
     let (origin, request_id, user_id) = match &event.origin {
         EventOrigin::User {
@@ -397,7 +438,7 @@ fn encode(event: &CommittedEvent) -> Result<Vec<u8>, PublishError> {
     serde_json::to_vec(&Envelope {
         clock: event.clock.into(),
         evaluated_at_ms: event.evaluated_at.get(),
-        schema_version: 2,
+        schema_version: if legal_moves.is_some() { 3 } else { 2 },
         event_id: format!(
             "{}:{}:{}",
             hex(event.game_id.as_str()),
@@ -412,6 +453,7 @@ fn encode(event: &CommittedEvent) -> Result<Vec<u8>, PublishError> {
         user_id,
         movement,
         in_check,
+        legal_moves,
         result: result.map(Into::into),
     })
     .map_err(|e| PublishError(e.to_string()))

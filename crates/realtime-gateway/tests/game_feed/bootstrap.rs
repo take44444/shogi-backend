@@ -44,7 +44,8 @@ async fn committed_move_during_initial_snapshot_arrives_after_the_frozen_snapsho
         .into_inner();
     assert_eq!(accepted.seq, 1);
     services.publish().await;
-    assert_eq!(services.snapshot().await.seq, 1);
+    let post_move = services.snapshot().await;
+    assert_eq!(post_move.seq, 1);
     release_snapshot.send(()).unwrap();
     initial(&mut viewer, &services.game, "0").await;
     let event = receive(&mut viewer).await;
@@ -52,6 +53,7 @@ async fn committed_move_during_initial_snapshot_arrives_after_the_frozen_snapsho
     assert_eq!(event["kind"], "move_committed");
     assert_eq!(event["seq"], "1");
     assert_eq!(event["usi"], "7g7f");
+    assert_eq!(event["legal_moves"], json!(post_move.legal_moves));
     services.stop().await;
 }
 
@@ -69,6 +71,10 @@ async fn participants_and_spectator_receive_committed_moves_and_resignation() {
     assert_eq!(accepted["type"], "accepted");
     assert_eq!(accepted["request_id"], "black-move");
     assert_eq!(accepted["seq"], "1");
+    assert!(accepted.get("legal_moves").is_none());
+    let post_black = services.snapshot().await;
+    assert_eq!(post_black.seq, 1);
+    assert!(!post_black.legal_moves.is_empty());
     services.publish().await;
     for socket in [&mut black, &mut white, &mut viewer] {
         let event = receive(socket).await;
@@ -76,6 +82,7 @@ async fn participants_and_spectator_receive_committed_moves_and_resignation() {
         assert_eq!(event["kind"], "move_committed");
         assert_eq!(event["seq"], "1");
         assert_eq!(event["usi"], "7g7f");
+        assert_eq!(event["legal_moves"], json!(post_black.legal_moves));
         assert_eq!(event["clock"], accepted["clock"]);
         assert_eq!(event["clock"]["state"], "running");
         assert!(
@@ -88,9 +95,14 @@ async fn participants_and_spectator_receive_committed_moves_and_resignation() {
     }
     send(&mut white, movement("white-move", "1", "3c3d")).await;
     assert_eq!(receive(&mut white).await["seq"], "2");
+    let post_white = services.snapshot().await;
+    assert_eq!(post_white.seq, 2);
+    assert_ne!(post_black.legal_moves, post_white.legal_moves);
     services.publish().await;
     for socket in [&mut black, &mut white, &mut viewer] {
-        assert_eq!(receive(socket).await["usi"], "3c3d");
+        let event = receive(socket).await;
+        assert_eq!(event["usi"], "3c3d");
+        assert_eq!(event["legal_moves"], json!(post_white.legal_moves));
     }
     send(
         &mut white,
@@ -103,6 +115,7 @@ async fn participants_and_spectator_receive_committed_moves_and_resignation() {
         let event = receive(socket).await;
         assert_eq!(event["seq"], "3");
         assert_eq!(event["kind"], "game_finished");
+        assert!(event.get("legal_moves").is_none());
         assert_eq!(event["clock"]["state"], "stopped");
         assert_eq!(
             event["result"],

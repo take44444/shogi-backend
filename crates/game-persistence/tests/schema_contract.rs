@@ -1,5 +1,5 @@
-use game_application::ApplicationError as Error;
-use game_persistence::SeaOrmStore;
+use game_application::{ApplicationError as Error, DomainEvent, OutboxRepository};
+use game_persistence::{PostgresOutbox, SeaOrmStore};
 use pg_test_support::TestDatabase;
 use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement};
 
@@ -46,6 +46,7 @@ async fn changed_required_schema_is_rejected_without_modifying_schema_or_data() 
         "ALTER TABLE journal DROP CONSTRAINT journal_game_id_fkey",
         "ALTER TABLE games DROP CONSTRAINT games_rule_check",
         "ALTER TABLE outbox_events ALTER COLUMN id DROP IDENTITY",
+        "ALTER TABLE outbox_events ALTER COLUMN legal_moves TYPE TEXT",
         "DROP INDEX records_black",
         "DROP INDEX rating_jobs_pending",
         "ALTER TABLE rating_states DROP CONSTRAINT rating_states_check",
@@ -87,7 +88,10 @@ async fn changed_required_schema_is_rejected_without_modifying_schema_or_data() 
 async fn current_schema_with_unrelated_tables_and_additional_indexes_is_accepted_unchanged() {
     let database = TestDatabase::new().await;
     let raw = Database::connect(database.url()).await.unwrap();
-    raw.execute_unprepared(include_str!("fixtures/schema-v9.sql"))
+    SeaOrmStore::connect(database.url())
+        .await
+        .unwrap()
+        .close()
         .await
         .unwrap();
     raw.execute_unprepared(
@@ -109,6 +113,47 @@ async fn current_schema_with_unrelated_tables_and_additional_indexes_is_accepted
         .await
         .unwrap();
     assert_eq!(snapshot(&raw).await, before);
+    raw.close().await.unwrap();
+}
+
+#[traceability::targets(
+    game_persistence::SeaOrmStore::connect,
+    game_persistence::PostgresOutbox::next_pending
+)]
+#[tokio::test]
+async fn version_nine_upgrade_preserves_pending_legacy_move_events() {
+    let database = TestDatabase::new().await;
+    let raw = Database::connect(database.url()).await.unwrap();
+    raw.execute_unprepared(include_str!("fixtures/schema-v9.sql"))
+        .await
+        .unwrap();
+    raw.execute_unprepared(
+        "INSERT INTO games (id, black, white, version, rule, visibility, final_move_ply, initial_main_ms, byoyomi_ms, created_at, clock_black, clock_white, clock_started, clock_deadline)
+            VALUES ('legacy', 'black', 'white', 1, 'standard', 'public', 1, 600000, 30000, 0, 600000, 600000, 0, 630000);
+         INSERT INTO journal (game_id, seq, request_id, user_id, expected_seq, action, usi, in_check, evaluated_at, clock_black, clock_white, clock_started, clock_deadline)
+            VALUES ('legacy', 1, 'first', 'black', 0, 1, '7g7f', FALSE, 0, 600000, 600000, 0, 630000);
+         INSERT INTO outbox_events (game_id, seq, event_kind, encoding_version, request_id, user_id, usi, in_check, evaluated_at, clock_black, clock_white, clock_started, clock_deadline)
+            VALUES ('legacy', 1, 0, 2, 'first', 'black', '7g7f', FALSE, 0, 600000, 600000, 0, 630000)",
+    )
+    .await
+    .unwrap();
+
+    let mut queue = PostgresOutbox::connect(database.url()).await.unwrap();
+    let pending = queue.next_pending().await.unwrap().unwrap();
+    assert_eq!(pending.event.seq, 1);
+    assert_eq!(pending.event.game_id.as_str(), "legacy");
+    assert!(matches!(
+        pending.event.event,
+        DomainEvent::MoveCommitted { movement, legal_moves: None, .. }
+            if movement.to_string() == "7g7f"
+    ));
+
+    let after_upgrade = snapshot(&raw).await;
+    let store = SeaOrmStore::connect(database.url()).await.unwrap();
+    assert_eq!(snapshot(&raw).await, after_upgrade);
+    store.close().await.unwrap();
+    queue.mark_published(&pending).await.unwrap();
+    assert!(queue.next_pending().await.unwrap().is_none());
     raw.close().await.unwrap();
 }
 

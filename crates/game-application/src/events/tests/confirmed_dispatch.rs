@@ -7,11 +7,14 @@ async fn failed_publish_and_uncertain_mark_preserve_identity_and_order() {
         (false, true, false, vec![1, 1, 2]),
         (false, true, true, vec![1, 2]),
     ] {
-        let first =
-            StagedGameChange::new(game(), receipt(Action::Move("7g7f".parse().unwrap()), None))
-                .unwrap()
-                .events()[0]
-                .clone();
+        let first = StagedGameChange::new(
+            game(),
+            receipt(Action::Move("7g7f".parse().unwrap()), None),
+            Some(vec!["3c3d".parse().unwrap()]),
+        )
+        .unwrap()
+        .events()[0]
+            .clone();
         let mut second = first.clone();
         second.seq = 2;
         let observed = Arc::default();

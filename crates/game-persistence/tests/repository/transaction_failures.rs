@@ -64,7 +64,7 @@ async fn direct_store_constraints_and_sequence_overflow_leave_no_changes() {
             .begin_game_update(&id(), false)
             .await
             .unwrap()
-            .commit(&StagedGameChange::new(id(), receipt.clone()).unwrap())
+            .commit(&StagedGameChange::new(id(), receipt.clone(), Some(vec![])).unwrap())
             .await,
         Err(Error::NonParticipant)
     );
@@ -73,7 +73,7 @@ async fn direct_store_constraints_and_sequence_overflow_leave_no_changes() {
     bad.request.expected_seq = u64::MAX;
     bad.acceptance.seq = 0;
     assert_eq!(
-        StagedGameChange::new(id(), bad),
+        StagedGameChange::new(id(), bad, Some(vec![])),
         Err(Error::SequenceExhausted)
     );
     assert_eq!(store.version(&id()).await.unwrap(), 0);
@@ -92,7 +92,7 @@ async fn direct_store_constraints_and_sequence_overflow_leave_no_changes() {
             .begin_game_update(&id(), false)
             .await
             .unwrap()
-            .commit(&StagedGameChange::new(id(), duplicate).unwrap())
+            .commit(&StagedGameChange::new(id(), duplicate, Some(vec![])).unwrap())
             .await,
         Err(Error::Unavailable)
     );

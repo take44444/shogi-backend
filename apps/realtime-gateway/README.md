@@ -145,6 +145,10 @@ socket.send(JSON.stringify(pendingCommand));
 操作結果と更新通知の扱いは[ゲートウェイの公開 API](../../crates/realtime-gateway/src/lib.rs)、
 初期局面と通知の同期は[ゲートウェイの対局処理](../../crates/realtime-gateway/src/game.rs)を参照すること。
 
+`shogi.realtime.v1` の `move_committed` には、着手後の手番側が指せる合法手を USI 文字列の配列 `legal_moves` で含める。
+配列はイベントと同じ `seq` の局面に対応し、対局者と閲覧権限のある観戦者に同じ内容で届く。
+詰みの着手では空配列になる。更新前に保存された未配信イベントでは、このフィールドを省略する。
+
 ## 操作結果が不明な場合や切断後に復旧する
 
 操作は 1 件ずつ送り、送信前にリクエスト全体をクライアントに保存する。上の例では `pendingCommand` を保持する。

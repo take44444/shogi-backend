@@ -1,6 +1,6 @@
 use sea_orm::sea_query::{
-    Alias, ColumnDef, ConditionalStatement, Expr, ExprTrait, ForeignKey, Index, IndexOrder, Query,
-    Table, TableCreateStatement,
+    Alias, ColumnDef, ColumnType, ConditionalStatement, Expr, ExprTrait, ForeignKey, Index,
+    IndexOrder, Query, Table, TableCreateStatement,
 };
 use sea_orm::{
     ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend, DbErr, Statement,
@@ -71,7 +71,19 @@ pub(crate) async fn initialize(db: &DatabaseConnection) -> Result<(), SchemaErro
         }) {
             return Err(SchemaError::Corrupt);
         }
-        let actual = schema_fingerprint(&tx).await?;
+        let mut actual = schema_fingerprint(&tx).await?;
+        if !actual
+            .iter()
+            .any(|definition| definition.starts_with("column|outbox_events|legal_moves|"))
+        {
+            tx.execute(
+                Table::alter()
+                    .table(a("outbox_events"))
+                    .add_column(outbox_legal_moves_column()),
+            )
+            .await?;
+            actual = schema_fingerprint(&tx).await?;
+        }
         let probe = tx.begin().await?;
         let expected_schema = format!("game_expected_{}", uuid::Uuid::new_v4().simple());
         probe
@@ -439,6 +451,12 @@ fn journal() -> TableCreateStatement {
     table.to_owned()
 }
 
+fn outbox_legal_moves_column() -> ColumnDef {
+    ColumnDef::new(a("legal_moves"))
+        .array(ColumnType::Text)
+        .to_owned()
+}
+
 fn outbox() -> TableCreateStatement {
     let mut table = Table::create();
     table
@@ -520,6 +538,7 @@ fn outbox() -> TableCreateStatement {
                 .check(Expr::col(a("evaluated_at")).gte(0)),
         );
     clock_columns(&mut table);
+    table.col(outbox_legal_moves_column());
     table.to_owned()
 }
 

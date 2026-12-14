@@ -6,6 +6,7 @@ async fn actor_supplies_events_before_locked_commit_and_skips_retries_and_reject
     let actor = GameService::new(store.clone());
     let first = receipt();
     let accepted = actor.mutate(&id(), first.clone()).await.unwrap();
+    let post_move = actor.snapshot(&id()).await.unwrap();
     assert_eq!(actor.mutate(&id(), first.clone()).await, Ok(accepted));
     assert_eq!(
         actor
@@ -49,6 +50,7 @@ async fn actor_supplies_events_before_locked_commit_and_skips_retries_and_reject
             event: DomainEvent::MoveCommitted {
                 movement: "7g7f".parse().unwrap(),
                 in_check: accepted.in_check,
+                legal_moves: Some(post_move.legal_moves),
                 result: accepted.result,
             },
         }]

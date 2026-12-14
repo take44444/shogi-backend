@@ -94,16 +94,21 @@ async fn lost_publisher_session_fails_closed_and_pending_work_can_be_reopened() 
 
 #[traceability::targets(game_persistence::PostgresOutbox::next_pending)]
 #[tokio::test]
-async fn unsupported_frozen_encoding_fails_closed() {
+async fn invalid_frozen_move_encodings_fail_closed() {
     let database = TestDatabase::new().await;
     let url = database.url();
     let (_, service, raw) = setup(url).await;
     service.make_move(&id(), command()).await.unwrap();
-    raw.execute_unprepared("UPDATE outbox_events SET encoding_version = 99")
-        .await
-        .unwrap();
     let mut queue = PostgresOutbox::connect(url).await.unwrap();
-    assert!(matches!(queue.next_pending().await, Err(Error::Corrupt)));
+    for mutation in [
+        "UPDATE outbox_events SET encoding_version = 99",
+        "UPDATE outbox_events SET encoding_version = 2",
+        "UPDATE outbox_events SET encoding_version = 3, legal_moves = NULL",
+        "UPDATE outbox_events SET legal_moves = ARRAY['invalid']",
+    ] {
+        raw.execute_unprepared(mutation).await.unwrap();
+        assert!(matches!(queue.next_pending().await, Err(Error::Corrupt)));
+    }
 }
 
 #[traceability::targets(

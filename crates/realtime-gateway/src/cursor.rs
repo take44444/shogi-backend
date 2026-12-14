@@ -108,20 +108,32 @@ pub(crate) fn event_json(notification: &Notification) -> Value {
     );
     object.insert("clock".into(), super::game::domain_clock_json(event.clock));
     object.insert("evaluated_at_ms".into(), event.evaluated_at.get().into());
-    match event.event {
+    match &event.event {
         DomainEvent::MoveCommitted {
             movement,
             in_check,
+            legal_moves,
             result,
         } => {
             object.insert("kind".into(), "move_committed".into());
             object.insert("usi".into(), movement.to_string().into());
-            object.insert("in_check".into(), in_check.into());
-            object.insert("result".into(), result_json(result));
+            object.insert("in_check".into(), (*in_check).into());
+            if let Some(moves) = legal_moves {
+                object.insert(
+                    "legal_moves".into(),
+                    Value::Array(
+                        moves
+                            .iter()
+                            .map(|movement| movement.to_string().into())
+                            .collect(),
+                    ),
+                );
+            }
+            object.insert("result".into(), result_json(*result));
         }
         DomainEvent::GameFinished { result } => {
             object.insert("kind".into(), "game_finished".into());
-            object.insert("result".into(), result_json(Some(result)));
+            object.insert("result".into(), result_json(Some(*result)));
         }
     }
     Value::Object(object)
