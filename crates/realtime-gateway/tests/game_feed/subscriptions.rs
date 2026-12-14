@@ -28,6 +28,7 @@ async fn bounded_valkey_subscription_overflow_is_terminal() {
                 event: DomainEvent::MoveCommitted {
                     movement: "7g7f".parse().unwrap(),
                     in_check: false,
+                    legal_moves: Some(vec!["3c3d".parse().unwrap()]),
                     result: None,
                 },
             })

@@ -26,7 +26,8 @@ async fn retry_rejection_restoration_and_frozen_payload() {
     let accepted = service.make_move(&id(), command()).await.unwrap();
     assert_eq!(service.make_move(&id(), command()).await.unwrap(), accepted);
     let restored = pg_test_support::GameFixture::new(store.clone(), database.url());
-    assert_eq!(restored.snapshot(&id()).await.unwrap().seq, 1);
+    let post_move = restored.snapshot(&id()).await.unwrap();
+    assert_eq!(post_move.seq, 1);
     assert_eq!(
         restored.make_move(&id(), command()).await.unwrap(),
         accepted
@@ -49,9 +50,11 @@ async fn retry_rejection_restoration_and_frozen_payload() {
         .unwrap();
     let mut queue = PostgresOutbox::connect(url).await.unwrap();
     let item = queue.next_pending().await.unwrap().unwrap();
-    assert!(
-        matches!(item.event.event, DomainEvent::MoveCommitted { movement, .. } if movement.to_string() == "7g7f")
-    );
+    assert!(matches!(
+        &item.event.event,
+        DomainEvent::MoveCommitted { movement, legal_moves: Some(moves), .. }
+            if movement.to_string() == "7g7f" && moves == &post_move.legal_moves
+    ));
     queue.mark_published(&item).await.unwrap();
     queue.mark_published(&item).await.unwrap();
     let end = queue.next_pending().await.unwrap().unwrap();

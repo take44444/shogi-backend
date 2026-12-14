@@ -29,10 +29,16 @@ fn same_sequence_checkmate_pair_and_conflicts() {
         DomainEvent::MoveCommitted {
             movement: "7g7f".parse().unwrap(),
             in_check: true,
+            legal_moves: Some(vec![]),
             result: Some(result),
         },
     );
     let finish = event(1, DomainEvent::GameFinished { result });
+    assert_eq!(
+        event_json(&move_event)["legal_moves"],
+        serde_json::json!([])
+    );
+    assert!(event_json(&finish).get("legal_moves").is_none());
     let mut state = Cursor::new(0, false);
     assert!(matches!(state.accept(&move_event), Decision::Deliver));
     assert!(matches!(state.accept(&move_event), Decision::Ignore));
@@ -41,11 +47,13 @@ fn same_sequence_checkmate_pair_and_conflicts() {
     let changed = event(
         1,
         DomainEvent::MoveCommitted {
-            movement: "2g2f".parse().unwrap(),
+            movement: "7g7f".parse().unwrap(),
             in_check: true,
+            legal_moves: None,
             result: Some(result),
         },
     );
+    assert!(event_json(&changed).get("legal_moves").is_none());
     assert!(matches!(state.accept(&changed), Decision::Resync));
 }
 
@@ -70,6 +78,7 @@ fn gaps_and_unpaired_checkmate_finish_require_resync() {
             DomainEvent::MoveCommitted {
                 movement: "7g7f".parse().unwrap(),
                 in_check: false,
+                legal_moves: None,
                 result: None
             }
         )),

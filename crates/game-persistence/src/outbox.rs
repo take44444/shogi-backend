@@ -73,13 +73,28 @@ impl PostgresOutbox {
 }
 
 pub(crate) async fn enqueue(tx: &DatabaseTransaction, event: &CommittedEvent) -> Result<(), Error> {
-    let (kind, usi, in_check, terminal) = match event.event {
+    let (kind, version, usi, in_check, legal_moves, terminal) = match &event.event {
         DomainEvent::MoveCommitted {
             movement,
             in_check,
+            legal_moves,
             result,
-        } => (0, Some(movement.to_string()), Some(in_check), result),
-        DomainEvent::GameFinished { result } => (1, None, None, Some(result)),
+        } => (
+            0,
+            3,
+            Some(movement.to_string()),
+            Some(*in_check),
+            Some(
+                legal_moves
+                    .as_ref()
+                    .ok_or(Error::Corrupt)?
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>(),
+            ),
+            *result,
+        ),
+        DomainEvent::GameFinished { result } => (1, 2, None, None, None, Some(*result)),
     };
     let (winner, reason) = result_values(terminal);
     let (request_id, user_id) = match &event.origin {
@@ -103,6 +118,7 @@ pub(crate) async fn enqueue(tx: &DatabaseTransaction, event: &CommittedEvent) ->
             "user_id",
             "usi",
             "in_check",
+            "legal_moves",
             "winner",
             "reason",
             "evaluated_at",
@@ -116,11 +132,12 @@ pub(crate) async fn enqueue(tx: &DatabaseTransaction, event: &CommittedEvent) ->
             encode_id(event.game_id.as_str()).into(),
             signed(event.seq)?.into(),
             kind.into(),
-            2.into(),
+            version.into(),
             request_id.into(),
             user_id.into(),
             usi.into(),
             in_check.into(),
+            legal_moves.into(),
             winner,
             reason,
             event.evaluated_at.get().into(),
@@ -148,6 +165,7 @@ impl OutboxRepository for PostgresOutbox {
                 a("user_id"),
                 a("usi"),
                 a("in_check"),
+                a("legal_moves"),
                 a("winner"),
                 a("reason"),
                 a("evaluated_at"),
@@ -172,31 +190,41 @@ impl OutboxRepository for PostgresOutbox {
             return Ok(None);
         };
         let row: sea_orm::QueryResult = row.into();
-        if row
-            .try_get::<i32>("", "encoding_version")
-            .map_err(corrupt)?
-            != 2
-        {
-            return Err(Error::Corrupt);
-        }
+        let version: i32 = row.try_get("", "encoding_version").map_err(corrupt)?;
         let usi: Option<String> = row.try_get("", "usi").map_err(corrupt)?;
         let in_check: Option<bool> = row.try_get("", "in_check").map_err(corrupt)?;
         let terminal = result(&row, "")?;
+        let legal_moves: Option<Vec<String>> = row.try_get("", "legal_moves").map_err(corrupt)?;
         let event = match (
             row.try_get::<i32>("", "event_kind").map_err(corrupt)?,
             usi,
             in_check,
+            version,
+            legal_moves,
         ) {
-            (0, Some(usi), Some(in_check))
-                if terminal.is_none_or(|r| r.reason == shogi_domain::FinishReason::Checkmate) =>
+            (0, Some(usi), Some(in_check), version, legal_moves)
+                if matches!((version, &legal_moves), (2, None) | (3, Some(_)))
+                    && terminal.is_none_or(|r| {
+                        r.reason == shogi_domain::FinishReason::Checkmate
+                            && legal_moves.as_ref().is_none_or(Vec::is_empty)
+                    }) =>
             {
+                let legal_moves = legal_moves
+                    .map(|moves| {
+                        moves
+                            .iter()
+                            .map(|usi| usi.parse().map_err(corrupt))
+                            .collect()
+                    })
+                    .transpose()?;
                 DomainEvent::MoveCommitted {
                     movement: usi.parse().map_err(corrupt)?,
                     in_check,
+                    legal_moves,
                     result: terminal,
                 }
             }
-            (1, None, None) => DomainEvent::GameFinished {
+            (1, None, None, 2, None) => DomainEvent::GameFinished {
                 result: terminal.ok_or(Error::Corrupt)?,
             },
             _ => return Err(Error::Corrupt),

@@ -148,7 +148,11 @@ impl game_application::LockedGameUpdate for FaultUpdate {
                 None,
             )?;
             locked
-                .commit(&StagedGameChange::new(change.game_id().clone(), different)?)
+                .commit(&StagedGameChange::new(
+                    change.game_id().clone(),
+                    different,
+                    None,
+                )?)
                 .await?;
         } else {
             self.locked.commit(change).await?;

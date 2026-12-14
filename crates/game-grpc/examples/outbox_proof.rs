@@ -100,7 +100,13 @@ async fn receive(sub: &mut PubSub, game: &str, seq: u64, kind: &str) -> Result<V
         game_messaging::game_channel(&GameId::new(game)?)
     );
     let value: Value = serde_json::from_slice(message.get_payload_bytes())?;
-    assert_eq!(value["schema_version"], 1);
+    if kind == "move_committed" {
+        assert_eq!(value["schema_version"], 3);
+        assert!(value["legal_moves"].is_array());
+    } else {
+        assert_eq!(value["schema_version"], 2);
+        assert!(value.get("legal_moves").is_none());
+    }
     assert_eq!(value["game_id"], game);
     assert_eq!(value["seq"], seq);
     assert_eq!(value["type"], kind);
@@ -143,6 +149,18 @@ async fn main() -> Result<()> {
     assert_eq!(normal["movement"], "7g7f");
     assert_eq!(normal["in_check"], false);
     assert_eq!(normal["result"], Value::Null);
+    assert_eq!(
+        normal["legal_moves"],
+        json!(
+            client
+                .get_snapshot(proto::GetSnapshotRequest {
+                    game_id: game.into()
+                })
+                .await?
+                .into_inner()
+                .legal_moves
+        )
+    );
     assert_eq!(normal["request_id"], "move-0");
     assert_eq!(normal["user_id"], identity.black_user_id);
     assert_eq!(
@@ -173,6 +191,7 @@ async fn main() -> Result<()> {
     let game = identity.game_id.as_str();
     let mut sub = subscribe(valkey, game).await?;
     compose(project, &["stop", "outbox-publisher"])?;
+    let mut frozen_legal_moves = Vec::new();
     for (seq, usi) in [(0, "7g7f"), (1, "3c3d")] {
         assert_eq!(
             client
@@ -182,6 +201,14 @@ async fn main() -> Result<()> {
                 .seq,
             seq + 1
         );
+        let snapshot = client
+            .get_snapshot(proto::GetSnapshotRequest {
+                game_id: game.into(),
+            })
+            .await?
+            .into_inner();
+        assert_eq!(snapshot.seq, seq + 1);
+        frozen_legal_moves.push((snapshot.seq, snapshot.legal_moves));
     }
     quiet(&mut sub).await?;
     compose(
@@ -208,8 +235,10 @@ async fn main() -> Result<()> {
         1
     );
     compose(project, &["start", "outbox-publisher"])?;
-    receive(&mut sub, game, 1, "move_committed").await?;
-    receive(&mut sub, game, 2, "move_committed").await?;
+    for (seq, moves) in frozen_legal_moves {
+        let committed = receive(&mut sub, game, seq, "move_committed").await?;
+        assert_eq!(committed["legal_moves"], json!(moves));
+    }
     quiet(&mut sub).await?;
     println!(
         "publisher downtime backlog survived server recreation, replayed in order, and exact retry added no event"

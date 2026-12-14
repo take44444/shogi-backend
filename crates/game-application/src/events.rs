@@ -20,6 +20,8 @@ pub enum DomainEvent {
         movement: Move,
         /// Whether the resulting side to move is checked.
         in_check: bool,
+        /// Legal moves for the resulting side to move. Legacy events have no list.
+        legal_moves: Option<Vec<Move>>,
         /// The result if this move finished the game.
         result: Option<GameResult>,
     },
@@ -106,15 +108,21 @@ impl StagedGameChange {
     ///
     /// Returns [`ApplicationError::SequenceExhausted`] for out-of-range sequences or
     /// an expected sequence at `i64::MAX`. Returns [`ApplicationError::Corrupt`] for
-    /// in-range nonconsecutive sequences or inconsistent action and result.
-    pub fn new(game_id: GameId, receipt: Receipt) -> Result<Self, ApplicationError> {
-        Self::from_entry(game_id, receipt.into())
+    /// in-range nonconsecutive sequences or inconsistent action, result, or legal moves.
+    pub fn new(
+        game_id: GameId,
+        receipt: Receipt,
+        legal_moves: Option<Vec<Move>>,
+    ) -> Result<Self, ApplicationError> {
+        Self::from_entry(game_id, receipt.into(), legal_moves)
     }
 
     /// Freezes a user or system transition and its canonical event batch.
+    /// Supply the resulting legal moves for a move action, including an empty list at mate.
     pub fn from_entry(
         game_id: GameId,
         entry: crate::JournalEntry,
+        legal_moves: Option<Vec<Move>>,
     ) -> Result<Self, ApplicationError> {
         let acceptance = entry.acceptance();
         if entry.expected_seq() >= i64::MAX as u64 || acceptance.seq > i64::MAX as u64 {
@@ -144,31 +152,35 @@ impl StagedGameChange {
         match &entry {
             crate::JournalEntry::UserCommand(receipt) => match receipt.request.action {
                 Action::Move(movement) => {
-                    if acceptance
-                        .result
-                        .is_some_and(|r| r.reason != FinishReason::Checkmate)
-                    {
+                    let legal_moves = legal_moves.ok_or(ApplicationError::Corrupt)?;
+                    if acceptance.result.is_some_and(|r| {
+                        r.reason != FinishReason::Checkmate || !legal_moves.is_empty()
+                    }) {
                         return Err(ApplicationError::Corrupt);
                     }
                     push(DomainEvent::MoveCommitted {
                         movement,
                         in_check: acceptance.in_check,
+                        legal_moves: Some(legal_moves),
                         result: acceptance.result,
                     });
                 }
                 Action::Resign => {
-                    if !acceptance
-                        .result
-                        .is_some_and(|r| r.reason == FinishReason::Resignation)
+                    if legal_moves.is_some()
+                        || !acceptance
+                            .result
+                            .is_some_and(|r| r.reason == FinishReason::Resignation)
                     {
                         return Err(ApplicationError::Corrupt);
                     }
                 }
             },
             crate::JournalEntry::Timeout { loser, .. } => {
-                if !acceptance.result.is_some_and(|r| {
-                    r.reason == FinishReason::Timeout && r.winner == loser.opponent()
-                }) {
+                if legal_moves.is_some()
+                    || !acceptance.result.is_some_and(|r| {
+                        r.reason == FinishReason::Timeout && r.winner == loser.opponent()
+                    })
+                {
                     return Err(ApplicationError::Corrupt);
                 }
             }

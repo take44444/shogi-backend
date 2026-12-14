@@ -28,6 +28,7 @@ async fn malformed_or_gapped_broker_notifications_require_a_new_connection() {
             event: DomainEvent::MoveCommitted {
                 movement: "7g7f".parse().unwrap(),
                 in_check: false,
+                legal_moves: Some(vec!["3c3d".parse().unwrap()]),
                 result: None,
             },
         })

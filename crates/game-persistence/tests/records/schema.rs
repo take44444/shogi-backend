@@ -48,11 +48,17 @@ async fn current_schema_remains_readable_and_writable_with_query_builders() {
 
 #[traceability::targets(game_persistence::SeaOrmStore::connect)]
 #[tokio::test]
-async fn fresh_builder_schema_matches_the_current_schema_fixture() {
+async fn fresh_builder_schema_matches_the_upgraded_version_nine_fixture() {
     let previous = pg_test_support::TestDatabase::new().await;
     let previous_db = Database::connect(previous.url()).await.unwrap();
     previous_db
         .execute_unprepared(include_str!("../fixtures/schema-v9.sql"))
+        .await
+        .unwrap();
+    SeaOrmStore::connect(previous.url())
+        .await
+        .unwrap()
+        .close()
         .await
         .unwrap();
     let current = pg_test_support::TestDatabase::new().await;

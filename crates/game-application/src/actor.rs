@@ -222,7 +222,11 @@ impl State {
         } else {
             return Ok(None);
         };
-        Ok(Some(StagedGameChange::from_entry(id, entry)?))
+        let legal_moves = entry
+            .request()
+            .filter(|request| matches!(request.action, Action::Move(_)))
+            .map(|_| self.game.legal_moves());
+        Ok(Some(StagedGameChange::from_entry(id, entry, legal_moves)?))
     }
 }
 pub(crate) struct Actor {
