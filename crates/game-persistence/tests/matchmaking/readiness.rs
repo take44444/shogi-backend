@@ -288,7 +288,7 @@ async fn every_entry_point_expires_the_pair_and_stale_retries_leave_new_tickets_
 )]
 #[tokio::test]
 async fn the_database_deadline_is_exclusive_including_concurrent_rejoin() {
-    for elapsed in [14_999, 15_000] {
+    for elapsed in [59_999, 60_000] {
         let f = Fixture::new().await;
         fixed_clock(&f).await;
         let (one, two, game) = paired(&f).await;
@@ -297,7 +297,7 @@ async fn the_database_deadline_is_exclusive_including_concurrent_rejoin() {
         assert!(matches!(
             matched.state,
             TicketState::Matched {
-                ready_deadline: 2_000_000_015_000,
+                ready_deadline: 2_000_000_060_000,
                 ..
             }
         ));
@@ -308,7 +308,7 @@ async fn the_database_deadline_is_exclusive_including_concurrent_rejoin() {
             ))
             .await
             .unwrap();
-        if elapsed == 14_999 {
+        if elapsed == 59_999 {
             assert!(
                 matches!(f.store.ready(&uid("two"), two).await.unwrap().state,
                 TicketState::Playing { game_id, .. } if game_id == game)
@@ -345,6 +345,10 @@ async fn a_rating_lock_wait_cannot_extend_the_ready_deadline() {
     fixed_clock(&f).await;
     let (one, two, _) = paired(&f).await;
     f.store.ready(&uid("one"), one).await.unwrap();
+    f.raw
+        .execute_unprepared("UPDATE readiness_clock SET now_ms=2000000059999")
+        .await
+        .unwrap();
     let held = f.raw.begin().await.unwrap();
     held.execute_unprepared("SELECT * FROM rating_states ORDER BY user_id FOR UPDATE")
         .await
@@ -361,7 +365,7 @@ async fn a_rating_lock_wait_cannot_extend_the_ready_deadline() {
         }
     }).await.unwrap();
     f.raw
-        .execute_unprepared("UPDATE readiness_clock SET now_ms=2000000015000")
+        .execute_unprepared("UPDATE readiness_clock SET now_ms=2000000060000")
         .await
         .unwrap();
     held.commit().await.unwrap();
