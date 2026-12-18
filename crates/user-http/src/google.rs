@@ -2,12 +2,12 @@ use async_trait::async_trait;
 use openidconnect::{
     AccessTokenHash, AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet,
     EndpointNotSet, EndpointSet, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge,
-    PkceCodeVerifier, RedirectUrl, Scope, TokenResponse,
+    PkceCodeVerifier, RedirectUrl, TokenResponse,
     core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata},
     reqwest,
 };
 use std::time::Duration;
-use user_application::{DisplayName, Error, LoginAttempt, VerifiedIdentity};
+use user_application::{Error, LoginAttempt, VerifiedIdentity};
 
 pub const GOOGLE_ISSUER: &str = "https://accounts.google.com";
 pub struct Authorization {
@@ -92,7 +92,6 @@ impl IdentityProvider for GoogleProvider {
                 CsrfToken::new_random,
                 Nonce::new_random,
             )
-            .add_scope(Scope::new("profile".into()))
             .set_pkce_challenge(challenge)
             .url();
         Authorization {
@@ -177,16 +176,9 @@ fn verify_response(
     if claims.subject().as_str().is_empty() {
         return Err(Error::Unauthorized);
     }
-    let name = claims
-        .name()
-        .and_then(|names| names.get(None))
-        .map(|s| s.as_str())
-        .unwrap_or("Player");
     Ok(VerifiedIdentity {
         issuer: GOOGLE_ISSUER.to_owned(),
         subject: claims.subject().as_str().to_owned(),
-        initial_name: DisplayName::new(name.to_owned())
-            .unwrap_or(DisplayName::new("Player".into()).expect("valid static display name")),
     })
 }
 

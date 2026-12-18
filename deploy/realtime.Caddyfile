@@ -1,4 +1,5 @@
 :8080 {
+    rewrite / /me
     @games path /ws/games/* /matchmaking/*
     reverse_proxy @games realtime-gateway:8082
     reverse_proxy realtime-user-server:8080

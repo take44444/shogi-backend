@@ -48,7 +48,6 @@ impl IdentityProvider for Provider {
         Ok(VerifiedIdentity {
             issuer: GOOGLE_ISSUER.into(),
             subject: "google-subject".into(),
-            initial_name: DisplayName::new("Google Player".into()).unwrap(),
         })
     }
 }
@@ -113,6 +112,7 @@ pub(super) async fn login(app: &Router) -> String {
     )
     .await;
     assert_eq!(r.status(), StatusCode::SEE_OTHER);
+    assert_eq!(r.headers()[header::LOCATION], "/");
     response_cookie(&r, "user_session")
 }
 pub(super) async fn json(r: Response) -> serde_json::Value {

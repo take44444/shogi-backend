@@ -113,6 +113,7 @@ async fn real_accounts_bind_callbacks_to_browser_and_persist_sessions_across_pro
         .await
         .unwrap();
     assert_eq!(success.status(), StatusCode::SEE_OTHER);
+    assert_eq!(success.headers()[header::LOCATION], "/");
     let session = success
         .headers()
         .get_all(header::SET_COOKIE)
@@ -149,5 +150,10 @@ async fn real_accounts_bind_callbacks_to_browser_and_persist_sessions_across_pro
         .await
         .unwrap();
     assert_eq!(profile.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(profile.into_body(), 4096)
+        .await
+        .unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(body.get("display_name"), Some(&serde_json::Value::Null));
     store.close().await.unwrap();
 }

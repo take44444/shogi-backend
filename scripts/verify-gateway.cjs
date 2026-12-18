@@ -84,9 +84,12 @@ async function main() {
         record(actor, 'foreign-origin actor selection', { status: rejected.status() });
       }
       await page.getByRole('button', { name: actor, exact: true }).click();
-      await page.waitForURL(origin + '/me');
+      await page.waitForURL(origin + '/');
       const profile = await request(page, actor, 'GET', '/me');
-      assert.equal(profile.display_name, actor);
+      assert.equal(profile.display_name, null);
+      await request(page, actor, 'PATCH', '/me', { display_name: '　 ' }, 400);
+      const denied = await request(page, actor, 'PUT', '/matchmaking/tickets/' + crypto.randomUUID(), { pool: 'ten_minute_30' }, 403);
+      assert.equal(denied.code, 'nickname_required');
       const cookies = await contexts[i].cookies(origin);
       const session = cookies.find(c => c.name === 'user_session');
       assert(session && session.httpOnly && session.sameSite === 'Lax' && session.path === '/');

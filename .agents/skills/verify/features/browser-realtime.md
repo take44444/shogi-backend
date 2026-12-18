@@ -12,7 +12,7 @@ Players log in, manage their profile, match an opponent and play over an authent
 
 ## How to get to it (user POV)
 
-- Open `/auth/google/start`. The verification stack redirects to `/__verify/authorize`, where Alice and Bob are available. The normal callback creates the session and redirects to `/me`.
+- Open `/auth/google/start`. The verification stack redirects to `/__verify/authorize`, where Alice and Bob are available. The normal callback creates the session and redirects to `/`. The API-only Compose edge serves `/me` there.
 - The production stack redirects to Google instead. Its callback is still `/auth/google/callback`.
 - Read/rename the profile through `GET /me` and `PATCH /me`; log out through `POST /auth/logout`.
 - Use `GET /matchmaking/me`, `PUT`/`DELETE /matchmaking/tickets/{ticket_id}`, and `POST /matchmaking/tickets/{ticket_id}/heartbeat` or `/ready`.
@@ -27,8 +27,8 @@ Preconditions:
 - Follow the [checkout requirements](../SKILL.md#launch) for proof tied to a revision. No Google credentials or existing accounts are required for the verification-provider path.
 
 - **Launch/doctor:** run `./scripts/verify-app.py gateway`. It builds current images, launches a fresh project with a loopback public origin, initializes the account/game databases and waits for the public account API and gateway session denial. `./scripts/verify-app.py doctor DIRECTORY` diagnoses an active run using its recorded project and origin.
-- **Login:** the driver opens two isolated browser contexts and requires anonymous `/me` and `/matchmaking/me` to return 401. Each context follows the normal start route, selects Alice or Bob in the actual verification page, and reaches `/me`. Require distinct application account IDs and the normal HttpOnly, SameSite=Lax session cookies. Cookie values are excluded from evidence.
-- **Profile:** PATCH each display name, reload, and GET `/me` to require the same account ID and persisted new name. Restore names before logout.
+- **Login:** the driver opens two isolated browser contexts and requires anonymous `/me` and `/matchmaking/me` to return 401. Each context follows the normal start route, selects Alice or Bob in the actual verification page, and reaches `/`. Require distinct application account IDs and the normal HttpOnly, SameSite=Lax session cookies. Cookie values are excluded from evidence.
+- **Profile:** Require a null display name, HTTP 400 for a blank name and HTTP 403 with `nickname_required` for a join. PATCH each display name, reload, and GET `/me` to require the same account ID and persisted new name. Rename before logout.
 - **Origin boundary:** while logged in, send a foreign-Origin request to the provider and to authenticated matchmaking. Both must be denied. After matching, a foreign-Origin WebSocket upgrade request for the real game must also be denied. These HTTP boundary probes retain denial status without cookie values.
 - **Match:** join `ten_minute_30` using fresh ticket UUIDs, heartbeat, inspect current participation, and ready both tickets before their common deadline. Require the same game ID and `playing` before connecting WebSockets.
 - **Move/retry:** both contexts receive sequence-0 snapshots. Black sends `7g7f`; require acceptance at sequence 1 and a `move_committed` notification at the opponent. Resend the identical request and compare the entire receipt. Reconnect both participants and require sequence 1 and matching changed boards.

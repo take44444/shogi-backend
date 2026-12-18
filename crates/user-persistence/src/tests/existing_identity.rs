@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn existing_schema_and_data_survive_builder_refactor() {
+async fn login_preserves_the_saved_nickname_and_identity() {
     let database = pg_test_support::TestDatabase::new().await;
     let db = Database::connect(database.url()).await.unwrap();
     db.execute_unprepared(include_str!("../../tests/fixtures/schema-v1.sql"))
@@ -11,7 +11,7 @@ async fn existing_schema_and_data_survive_builder_refactor() {
     let store = PostgresAccounts::connect(database.url()).await.unwrap();
     let profile = store.authenticate("existing-session", 101).await.unwrap();
     assert_eq!(profile.id.as_str(), "existing-user");
-    assert_eq!(profile.display_name.as_str(), "Existing");
+    assert_eq!(profile.display_name.as_ref().unwrap().as_str(), "Existing");
     assert_eq!(
         store
             .login(identity(), session("new-session", 200), 102)

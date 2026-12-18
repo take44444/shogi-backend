@@ -13,7 +13,7 @@ use std::{
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
-use user_application::{DisplayName, Error, LoginAttempt, VerifiedIdentity};
+use user_application::{Error, LoginAttempt, VerifiedIdentity};
 use user_http::{Authorization, IdentityProvider};
 
 const TTL: i64 = 60;
@@ -27,12 +27,6 @@ enum VerificationActor {
     Bob,
 }
 impl VerificationActor {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Alice => "Alice",
-            Self::Bob => "Bob",
-        }
-    }
     fn subject(self) -> &'static str {
         match self {
             Self::Alice => "alice",
@@ -147,7 +141,6 @@ impl IdentityProvider for VerificationProvider {
         Ok(VerifiedIdentity {
             issuer: ISSUER.into(),
             subject: grant.actor.subject().into(),
-            initial_name: DisplayName::new(grant.actor.name().into()).expect("fixed display name"),
         })
     }
 }

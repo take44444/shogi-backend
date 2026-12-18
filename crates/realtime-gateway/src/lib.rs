@@ -6,7 +6,7 @@ mod matchmaking;
 
 use auth::{AuthClient, AuthError, Session};
 use axum::{
-    Router,
+    Json, Router,
     extract::{
         Path, State,
         ws::{Message, WebSocket, WebSocketUpgrade},
@@ -32,6 +32,28 @@ use tonic::Code;
 use url::Url;
 
 const PROTOCOL: &str = "shogi.realtime.v1";
+
+#[derive(serde::Serialize, utoipa::ToSchema)]
+struct ErrorBody {
+    code: String,
+}
+
+impl IntoResponse for AuthError {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Unauthorized => StatusCode::UNAUTHORIZED.into_response(),
+            Self::Forbidden => StatusCode::FORBIDDEN.into_response(),
+            Self::NicknameRequired => (
+                StatusCode::FORBIDDEN,
+                Json(ErrorBody {
+                    code: "nickname_required".into(),
+                }),
+            )
+                .into_response(),
+            Self::Unavailable => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        }
+    }
+}
 
 /// Process resource limits.
 #[derive(Clone, Debug)]
@@ -314,8 +336,7 @@ async fn upgrade(
     };
     let user = match gateway.auth.authenticate(&cookie).await {
         Ok(user) => user,
-        Err(AuthError::Unauthorized) => return StatusCode::UNAUTHORIZED.into_response(),
-        Err(AuthError::Unavailable) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        Err(error) => return error.into_response(),
     };
     match gateway.games.check_access(game.as_str(), &user).await {
         Ok(()) => {}

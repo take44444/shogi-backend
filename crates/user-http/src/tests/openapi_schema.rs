@@ -113,6 +113,10 @@ fn document_has_all_routes_real_schemas_and_cookie_security_alternatives() {
         schemas["ProfileBody"]["required"],
         json!(["id", "display_name", "created_at"])
     );
+    assert_eq!(
+        schemas["ProfileBody"]["properties"]["display_name"]["type"],
+        json!(["string", "null"])
+    );
     assert!(
         schemas["ProfileBody"]["properties"]["created_at"]["description"]
             .as_str()

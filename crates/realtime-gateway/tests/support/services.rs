@@ -35,7 +35,7 @@ pub(super) use tokio_tungstenite::{
     },
 };
 pub(super) use tonic::transport::{Channel, Server};
-pub(super) use user_application::{AccountRepository, DisplayName, NewSession, VerifiedIdentity};
+pub(super) use user_application::{AccountRepository, NewSession, VerifiedIdentity};
 pub(super) use user_http::{Authorization, BrowserConfig, IdentityProvider};
 pub(super) use user_persistence::PostgresAccounts;
 
@@ -208,9 +208,6 @@ impl Services {
                 .unwrap(),
         );
         let games = Arc::new(SeaOrmStore::connect(game_database.url()).await.unwrap());
-        let black = login(&accounts, "black").await;
-        let white = login(&accounts, "white").await;
-        let viewer = login(&accounts, "viewer").await;
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let user_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -222,6 +219,12 @@ impl Services {
         );
         let user_task =
             tokio::spawn(async move { axum::serve(user_listener, user_router).await.unwrap() });
+        let black = login(&accounts).await;
+        set_nickname(&user_url, &origin, &black, "black").await;
+        let white = login(&accounts).await;
+        set_nickname(&user_url, &origin, &white, "white").await;
+        let viewer = login(&accounts).await;
+        set_nickname(&user_url, &origin, &viewer, "viewer").await;
         let game_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let game_url = format!("http://{}", game_listener.local_addr().unwrap());
         let service = GameServiceServer::new(HeldSnapshotRpc {
@@ -316,6 +319,16 @@ impl Services {
         socket
     }
 
+    pub(super) async fn login(&self, name: &str) -> Browser {
+        let browser = login(&self.accounts).await;
+        self.set_nickname(&browser, name).await;
+        browser
+    }
+
+    pub(super) async fn set_nickname(&self, browser: &Browser, name: &str) {
+        set_nickname(&self.user_url, &self.origin, browser, name).await;
+    }
+
     pub(super) async fn publish(&mut self) {
         assert!(
             timeout(WAIT, self.publisher.publish_next())
@@ -382,7 +395,7 @@ pub(super) fn hash(token: &str) -> String {
     format!("{:x}", Sha256::digest(token.as_bytes()))
 }
 
-pub(super) async fn login(accounts: &PostgresAccounts, name: &str) -> Browser {
+pub(super) async fn login(accounts: &PostgresAccounts) -> Browser {
     let token = format!(
         "{}{}",
         uuid::Uuid::new_v4().simple(),
@@ -393,7 +406,6 @@ pub(super) async fn login(accounts: &PostgresAccounts, name: &str) -> Browser {
             VerifiedIdentity {
                 issuer: "https://accounts.google.com".into(),
                 subject: uuid::Uuid::new_v4().to_string(),
-                initial_name: DisplayName::new(name.into()).unwrap(),
             },
             NewSession {
                 token_hash: hash(&token),
@@ -403,10 +415,26 @@ pub(super) async fn login(accounts: &PostgresAccounts, name: &str) -> Browser {
         )
         .await
         .unwrap();
+    assert!(profile.display_name.is_none());
     Browser {
         id: profile.id.as_str().into(),
         token,
     }
+}
+
+async fn set_nickname(user_url: &str, origin: &str, browser: &Browser, name: &str) {
+    let response = reqwest::Client::new()
+        .patch(format!("{user_url}/me"))
+        .header("origin", origin)
+        .header("cookie", browser.cookie())
+        .json(&json!({"display_name": name}))
+        .timeout(WAIT)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let profile = response.json::<Value>().await.unwrap();
+    assert_eq!(profile["display_name"], name);
 }
 
 pub(super) async fn receive(socket: &mut Socket) -> Value {

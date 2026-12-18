@@ -21,12 +21,16 @@ pub(crate) struct AuthClient {
 #[derive(Debug)]
 pub(crate) enum AuthError {
     Unauthorized,
+    Forbidden,
+    NicknameRequired,
     Unavailable,
 }
 
 #[derive(Deserialize)]
 struct Profile {
     id: String,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    display_name: Option<String>,
 }
 
 impl AuthClient {
@@ -115,7 +119,11 @@ impl AuthClient {
         }
         let profile: Profile =
             serde_json::from_slice(&bytes).map_err(|_| AuthError::Unavailable)?;
-        UserId::new(profile.id).map_err(|_| AuthError::Unavailable)
+        let user = UserId::new(profile.id).map_err(|_| AuthError::Unavailable)?;
+        if profile.display_name.is_none() {
+            return Err(AuthError::NicknameRequired);
+        }
+        Ok(user)
     }
 
     pub(crate) async fn recheck(&self, session: &Session) -> Result<(), AuthError> {

@@ -5,7 +5,7 @@ use axum::{
 };
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
-use user_application::{DisplayName, Error, LoginAttempt};
+use user_application::{Error, LoginAttempt};
 use user_http::{Authorization, BrowserConfig, GOOGLE_ISSUER, IdentityProvider, router};
 
 #[path = "support/browser.rs"]

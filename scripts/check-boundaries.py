@@ -36,7 +36,7 @@ DEPENDENCIES = {
     "shogi-domain": {"rsshogi"},
     "rating-domain": {"shogi-domain"},
     "rating-worker-server": {"game-application", "game-persistence", "tokio"},
-    "user-application": {"user-id", "async-trait", "thiserror"},
+    "user-application": {"user-id", "async-trait", "thiserror", "regex"},
     "game-application": {"uuid", "user-id", "rating-domain", "shogi-domain", "tokio", "async-trait"},
     "game-record-application": {
         "user-id", "rating-domain", "shogi-domain", "async-trait", "base64", "serde_json", "sha2",

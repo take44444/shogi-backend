@@ -6,7 +6,7 @@ async fn missing_ledger_or_changed_indexes_fail_closed() {
         "DELETE FROM account_schema_version",
         "DROP TABLE account_schema_version",
         "DROP INDEX sessions_expiry",
-        "ALTER TABLE accounts ALTER COLUMN display_name DROP NOT NULL",
+        "ALTER TABLE accounts ALTER COLUMN display_name SET NOT NULL",
         "ALTER TABLE external_identities DROP CONSTRAINT external_identities_user_id_fkey",
         "ALTER TABLE account_schema_version DROP CONSTRAINT account_schema_version_version_check",
     ] {
