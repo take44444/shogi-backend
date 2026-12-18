@@ -6,6 +6,7 @@ publish.workspace = true
 [dependencies]
 user-id = { path = "../user-id" }
 async-trait = "0.1"
+regex = "1"
 thiserror = "2"
 [lints]
 workspace = true

@@ -1,10 +1,17 @@
 use async_trait::async_trait;
+use regex::Regex;
+use std::sync::LazyLock;
 pub use user_id::{InvalidId, UserId};
+
+static VISIBLE_BASE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[^\p{White_Space}\p{M}\p{C}\p{Default_Ignorable_Code_Point}\u{2800}]")
+        .expect("valid Unicode character class")
+});
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Profile {
     pub id: UserId,
-    pub display_name: DisplayName,
+    pub display_name: Option<DisplayName>,
     pub created_at: i64,
 }
 
@@ -15,7 +22,15 @@ impl DisplayName {
         let trimmed = value.trim();
         if trimmed.is_empty()
             || trimmed.chars().count() > 80
-            || trimmed.chars().any(char::is_control)
+            || value.chars().any(|c| {
+                c.is_control()
+                    || matches!(
+                        c,
+                        '\u{061c}' | '\u{200b}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                            | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{feff}'
+                    )
+            })
+            || !VISIBLE_BASE.is_match(trimmed)
         {
             return Err(Error::InvalidInput);
         }
@@ -37,7 +52,6 @@ pub struct LoginAttempt {
 pub struct VerifiedIdentity {
     pub issuer: String,
     pub subject: String,
-    pub initial_name: DisplayName,
 }
 
 pub struct NewSession {

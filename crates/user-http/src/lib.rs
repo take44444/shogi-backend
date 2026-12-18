@@ -268,7 +268,7 @@ struct Callback {
 #[utoipa::path(get, path = "/auth/google/callback", params(Callback),
     security(("login" = []), ("development_login" = [])), responses(
     (status = 303, description = "Session created", headers(
-        ("Location" = String, description = "/me"),
+        ("Location" = String, description = "/"),
         ("Set-Cookie" = String, description = "Two Set-Cookie headers set the session and clear the login cookie")
     )),
     (status = 400, description = "Malformed or missing callback query (text), or invalid input (JSON)", content(
@@ -312,7 +312,7 @@ async fn callback(
     if let Ok(old) = cookie(&headers, app.browser.session_cookie()) {
         app.store.logout(&hash(old)).await?;
     }
-    let mut response = Redirect::to("/me").into_response();
+    let mut response = Redirect::to("/").into_response();
     set_cookie(
         &mut response,
         &app.browser,
@@ -332,7 +332,9 @@ async fn callback(
 #[derive(Serialize, ToSchema)]
 struct ProfileBody {
     id: String,
-    display_name: String,
+    /// The nickname, or null until the account sets one.
+    #[schema(required = true)]
+    display_name: Option<String>,
     /// UTC seconds since the Unix epoch.
     created_at: i64,
 }
@@ -340,7 +342,7 @@ impl From<Profile> for ProfileBody {
     fn from(p: Profile) -> Self {
         Self {
             id: p.id.as_str().into(),
-            display_name: p.display_name.as_str().into(),
+            display_name: p.display_name.map(|name| name.as_str().to_owned()),
             created_at: p.created_at,
         }
     }
@@ -365,7 +367,8 @@ async fn me(State(app): State<App>, headers: HeaderMap) -> Result<Json<ProfileBo
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 struct Rename {
-    /// Trimmed before validation. Must then contain 1..80 Unicode characters and no controls.
+    /// After trimming Unicode whitespace, must contain 1 to 80 Unicode scalar values and a visible base.
+    /// Controls and disallowed formatting characters are rejected before trimming.
     display_name: String,
 }
 /// Require matching Origin and, when supplied, Sec-Fetch-Site: same-origin.

@@ -1,4 +1,4 @@
-use crate::{AuthError, Gateway, one_header};
+use crate::{AuthError, ErrorBody, Gateway, one_header};
 use axum::{
     Json, Router,
     extract::{Path, State, rejection::JsonRejection},
@@ -101,10 +101,6 @@ impl TryFrom<proto::MatchmakingTicket> for Ticket {
     }
 }
 #[derive(Serialize, ToSchema)]
-struct ErrorBody {
-    code: String,
-}
-#[derive(Serialize, ToSchema)]
 #[serde(untagged)]
 enum TicketResponse {
     Ticket(Ticket),
@@ -131,9 +127,9 @@ async fn authenticate(
     gateway: &Gateway,
     headers: &HeaderMap,
     mutation: bool,
-) -> Result<UserId, StatusCode> {
+) -> Result<UserId, AuthError> {
     if *gateway.shutdown.borrow() {
-        return Err(StatusCode::SERVICE_UNAVAILABLE);
+        return Err(AuthError::Unavailable);
     }
     let expected_host = gateway.origin.split_once("://").map(|(_, host)| host);
     if one_header(headers, header::HOST) != expected_host
@@ -143,20 +139,10 @@ async fn authenticate(
         || (headers.contains_key("sec-fetch-site")
             && one_header(headers, "sec-fetch-site".parse().unwrap()) != Some("same-origin"))
     {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(AuthError::Forbidden);
     }
-    let cookie = gateway
-        .auth
-        .cookie(headers)
-        .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    gateway
-        .auth
-        .authenticate(&cookie)
-        .await
-        .map_err(|e| match e {
-            AuthError::Unauthorized => StatusCode::UNAUTHORIZED,
-            AuthError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-        })
+    let cookie = gateway.auth.cookie(headers)?;
+    gateway.auth.authenticate(&cookie).await
 }
 fn rpc_error(status: Status) -> Response {
     let (code, name) = match status.code() {
@@ -202,7 +188,7 @@ fn ticket_response(
     (status, Json(TicketResponse::Ticket(ticket))).into_response()
 }
 
-#[utoipa::path(put,path="/matchmaking/tickets/{ticket_id}",params(("ticket_id"=String,Path,description="Owner-scoped UUID, preserved on retries")),request_body=Join,responses((status=201,body=Ticket,description="New waiting request"),(status=200,body=Ticket,description="Stored retry result"),(status=409,body=TicketResponse,description="Durable refusal or pool conflict"),(status=400,description="Malformed input"),(status=401,description="Authentication required"),(status=403,description="Origin or Host rejected"),(status=503,description="Retry the same PUT with the same UUID and pool")))]
+#[utoipa::path(put,path="/matchmaking/tickets/{ticket_id}",params(("ticket_id"=String,Path,description="Owner-scoped UUID, preserved on retries")),request_body=Join,responses((status=201,body=Ticket,description="New waiting request"),(status=200,body=Ticket,description="Stored retry result"),(status=409,body=TicketResponse,description="Durable refusal or pool conflict"),(status=400,description="Malformed input"),(status=401,description="Authentication required"),(status=403,body=ErrorBody,description="Nickname required (JSON) or browser check failed (empty)"),(status=503,description="Retry the same PUT with the same UUID and pool")))]
 async fn join(
     State(gateway): State<Arc<Gateway>>,
     Path(id): Path<String>,
@@ -240,7 +226,7 @@ async fn join(
         Err(e) => rpc_error(e),
     }
 }
-#[utoipa::path(get,path="/matchmaking/me",responses((status=200,body=Current,description="Idle, waiting, matched or playing; GET does not renew the ticket"),(status=401,description="Authentication required"),(status=503,description="Storage unavailable")))]
+#[utoipa::path(get,path="/matchmaking/me",responses((status=200,body=Current,description="Idle, waiting, matched or playing; GET does not renew the ticket"),(status=401,description="Authentication required"),(status=403,body=ErrorBody,description="Nickname required (JSON) or browser check failed (empty)"),(status=503,description="Storage unavailable")))]
 async fn current(State(gateway): State<Arc<Gateway>>, headers: HeaderMap) -> Response {
     let user = match authenticate(&gateway, &headers, false).await {
         Ok(u) => u,
@@ -268,7 +254,7 @@ async fn current(State(gateway): State<Arc<Gateway>>, headers: HeaderMap) -> Res
         Err(e) => rpc_error(e),
     }
 }
-#[utoipa::path(delete,path="/matchmaking/tickets/{ticket_id}",params(("ticket_id"=String,Path)),responses((status=200,body=Ticket,description="Cancelled or terminal ticket"),(status=409,body=Ticket,description="Already matched, including prospective or committed game ID"),(status=401,description="Authentication required"),(status=403,description="Origin or Host rejected"),(status=503,description="Retry the same DELETE with the same UUID")))]
+#[utoipa::path(delete,path="/matchmaking/tickets/{ticket_id}",params(("ticket_id"=String,Path)),responses((status=200,body=Ticket,description="Cancelled or terminal ticket"),(status=409,body=Ticket,description="Already matched, including prospective or committed game ID"),(status=401,description="Authentication required"),(status=403,body=ErrorBody,description="Nickname required (JSON) or browser check failed (empty)"),(status=503,description="Retry the same DELETE with the same UUID")))]
 async fn cancel(
     State(gateway): State<Arc<Gateway>>,
     Path(id): Path<String>,
@@ -290,7 +276,7 @@ async fn cancel(
         Err(e) => rpc_error(e),
     }
 }
-#[utoipa::path(post,path="/matchmaking/tickets/{ticket_id}/ready",params(("ticket_id"=String,Path)),responses((status=200,body=Ticket,description="Current ticket; both confirmations before the deadline start play"),(status=400,description="Malformed ticket ID"),(status=401,description="Authentication required"),(status=403,description="Origin or Host rejected"),(status=404,description="No ticket for this owner"),(status=503,description="Retry the same ready POST with the same UUID")))]
+#[utoipa::path(post,path="/matchmaking/tickets/{ticket_id}/ready",params(("ticket_id"=String,Path)),responses((status=200,body=Ticket,description="Current ticket; both confirmations before the deadline start play"),(status=400,description="Malformed ticket ID"),(status=401,description="Authentication required"),(status=403,body=ErrorBody,description="Nickname required (JSON) or browser check failed (empty)"),(status=404,description="No ticket for this owner"),(status=503,description="Retry the same ready POST with the same UUID")))]
 async fn ready(
     State(gateway): State<Arc<Gateway>>,
     Path(id): Path<String>,
@@ -316,7 +302,7 @@ async fn ready(
         Err(e) => rpc_error(e),
     }
 }
-#[utoipa::path(post,path="/matchmaking/tickets/{ticket_id}/heartbeat",params(("ticket_id"=String,Path)),request_body=Heartbeat,responses((status=200,body=Ticket,description="Current ticket; only a newer sequence extends live waiting"),(status=400,description="Sequence must be in 1 through i64::MAX"),(status=401,description="Authentication required"),(status=403,description="Origin or Host rejected"),(status=404,description="No ticket for this owner"),(status=503,description="Retry with the same sequence")))]
+#[utoipa::path(post,path="/matchmaking/tickets/{ticket_id}/heartbeat",params(("ticket_id"=String,Path)),request_body=Heartbeat,responses((status=200,body=Ticket,description="Current ticket; only a newer sequence extends live waiting"),(status=400,description="Sequence must be in 1 through i64::MAX"),(status=401,description="Authentication required"),(status=403,body=ErrorBody,description="Nickname required (JSON) or browser check failed (empty)"),(status=404,description="No ticket for this owner"),(status=503,description="Retry with the same sequence")))]
 async fn heartbeat(
     State(gateway): State<Arc<Gateway>>,
     Path(id): Path<String>,

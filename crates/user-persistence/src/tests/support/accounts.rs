@@ -3,7 +3,6 @@ pub(super) fn identity() -> VerifiedIdentity {
     VerifiedIdentity {
         issuer: "https://accounts.google.com".into(),
         subject: "subject".into(),
-        initial_name: DisplayName::new("Player".into()).unwrap(),
     }
 }
 pub(super) fn session(hash: &str, expiry: i64) -> NewSession {

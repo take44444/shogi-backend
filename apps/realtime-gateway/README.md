@@ -20,8 +20,19 @@ WebSocket の形式は[プロトコル実装](../../crates/realtime-gateway/src/
    ```
 
 3. `http://localhost:8082/auth/google/start` を開いてログインする。
-   成功すると `/me` に移動し、プロフィールを JSON で返す。
-4. `/matchmaking/*` と `/ws/games/*` に同じブラウザーオリジンから接続する。
+   成功すると `/` に戻る。バックエンド単体の Compose では、Caddy がこのパスに `/me` の JSON を表示する。
+4. `display_name` が `null` なら、同じタブの開発者コンソールでニックネームを保存する。
+
+   ```js
+   await fetch("/me", {
+     method: "PATCH",
+     headers: { "Content-Type": "application/json" },
+     body: JSON.stringify({ display_name: "こま太郎" })
+   }).then(response => response.json())
+   ```
+
+5. `/matchmaking/*` と `/ws/games/*` に同じブラウザーオリジンから接続する。
+   ニックネーム未設定の場合、ゲートウェイはどちらも HTTP 403 で拒否する。
 
 ブラウザーの URL を変更する場合は、`REALTIME_PUBLIC_ORIGIN` と `REALTIME_PORT` を一緒に設定する。
 Google のリダイレクト URI も合わせて変更すること。

@@ -36,6 +36,9 @@ if [ ! -e .env ]; then cp .env.example .env; fi
 スーパーユーザー権限や `CREATEROLE` 権限の付与は不要となる。
 ローカル環境の作成手順は[初期設定 SQL](../../scripts/init-postgres.sql)を参照する。
 
+ニックネーム設定の導入前に作成した開発用の `users` データベースは作り直す。
+`accounts.display_name` に `NOT NULL` 制約が残っていると起動時のスキーマ検証に失敗する。
+
 アプリケーションと Cargo は `.env` を自動で読み込まない。
 サーバーの起動前に、現在のシェルで設定値をエクスポートする。
 設定を変更した場合は、ファイルを読み直してプロセスを再起動すること。
@@ -49,7 +52,9 @@ cargo run --locked -p user-server
 
 起動時に `user HTTP server listening on 127.0.0.1:8080` と出力する。
 `http://localhost:8080/auth/google/start` を開いてログインする。
-ログイン後に `/me` へ移動し、プロフィールの JSON が表示されることを確認する。
+ログインに成功すると、同じタブで `/` に戻る。フロントエンドを同じオリジンの `/` で配信すると、メイン画面が開く。
+user-server 単体では `/` に画面を配信しない。ログイン後に `/me` を開き、プロフィールの JSON を確認する。
+初回は `display_name` が `null` になる。画面を閉じても、`PATCH /me` でニックネームを保存するまで未設定の状態が続く。
 リダイレクト URI とブラウザーで開く URL のホストを揃える。
 `localhost` と `127.0.0.1` を混在させると、ログイン用 Cookie を共有できない。
 

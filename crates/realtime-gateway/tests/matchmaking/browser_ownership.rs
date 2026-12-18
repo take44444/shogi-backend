@@ -216,7 +216,7 @@ async fn authenticated_matchmaking_recovers_requests_and_rejects_cross_site_or_f
         .unwrap();
     assert_eq!(early.status(), reqwest::StatusCode::OK);
     assert_eq!(early.json::<Value>().await.unwrap()["state"], "cancelled");
-    let opponent = login(&services.accounts, "opponent").await;
+    let opponent = services.login("opponent").await;
     let mut endpoints = Vec::new();
     for browser in [&services.viewer, &opponent] {
         let endpoint = format!(
@@ -572,7 +572,7 @@ async fn matchmaking_checks_cookie_origin_and_input_before_admission() {
 async fn readiness_timeout_returns_a_durable_voided_pair_over_http() {
     use game_application::{matchmaking::MatchmakingRepository, rating::Pool};
     let services = Services::start().await;
-    let opponent = login(&services.accounts, "timeout-opponent").await;
+    let opponent = services.login("timeout-opponent").await;
     let http = reqwest::Client::new();
     let mut endpoints = Vec::new();
     for browser in [&services.viewer, &opponent] {

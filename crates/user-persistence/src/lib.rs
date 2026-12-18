@@ -62,7 +62,11 @@ fn decode(row: QueryResult) -> Result<Profile, Error> {
     Ok(Profile {
         id: UserId::new(row.try_get::<String>("", "id").map_err(storage)?)
             .map_err(|_| Error::Corrupt)?,
-        display_name: DisplayName::new(row.try_get("", "display_name").map_err(storage)?)
+        display_name: row
+            .try_get::<Option<String>>("", "display_name")
+            .map_err(storage)?
+            .map(DisplayName::new)
+            .transpose()
             .map_err(|_| Error::Corrupt)?,
         created_at: row.try_get("", "created_at").map_err(storage)?,
     })
@@ -125,7 +129,7 @@ async fn create_schema(tx: &DatabaseTransaction) -> Result<(), Error> {
         Table::create()
             .table(Accounts::Table)
             .col(ColumnDef::new(Accounts::Id).text().primary_key().not_null())
-            .col(ColumnDef::new(Accounts::DisplayName).text().not_null())
+            .col(ColumnDef::new(Accounts::DisplayName).text())
             .col(ColumnDef::new(Accounts::CreatedAt).big_integer().not_null())
             .to_owned(),
         Table::create()
@@ -431,12 +435,8 @@ impl AccountRepository for PostgresAccounts {
             tx.execute(
                 Query::insert()
                     .into_table(Accounts::Table)
-                    .columns([Accounts::Id, Accounts::DisplayName, Accounts::CreatedAt])
-                    .values_panic([
-                        id.clone().into(),
-                        identity.initial_name.as_str().into(),
-                        now.into(),
-                    ]),
+                    .columns([Accounts::Id, Accounts::CreatedAt])
+                    .values_panic([id.clone().into(), now.into()]),
             )
             .await
             .map_err(storage)?;
@@ -458,7 +458,7 @@ impl AccountRepository for PostgresAccounts {
             .map_err(storage)?;
             Profile {
                 id: UserId::new(id).map_err(|_| Error::Corrupt)?,
-                display_name: identity.initial_name,
+                display_name: None,
                 created_at: now,
             }
         };
@@ -503,7 +503,7 @@ impl AccountRepository for PostgresAccounts {
         .await
         .map_err(storage)?;
         tx.commit().await.map_err(storage)?;
-        p.display_name = name;
+        p.display_name = Some(name);
         Ok(p)
     }
     async fn logout(&self, hash: &str) -> Result<(), Error> {

@@ -102,6 +102,7 @@ async fn browser_flow_over_real_tcp_http_routes() {
         .await
         .unwrap();
     assert_eq!(callback.status(), StatusCode::SEE_OTHER);
+    assert_eq!(callback.headers()[header::LOCATION], "/");
     let session = callback
         .headers()
         .get_all(header::SET_COOKIE)
@@ -121,7 +122,7 @@ async fn browser_flow_over_real_tcp_http_routes() {
         .unwrap();
     assert_eq!(me.status(), StatusCode::OK);
     let profile: serde_json::Value = serde_json::from_slice(&me.bytes().await.unwrap()).unwrap();
-    assert_eq!(profile["display_name"], "Google Player");
+    assert_eq!(profile.get("display_name"), Some(&serde_json::Value::Null));
     let out = http
         .post(format!("{origin}/auth/logout"))
         .header(header::COOKIE, &session)

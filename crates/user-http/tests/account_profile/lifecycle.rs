@@ -13,7 +13,7 @@ async fn registration_profile_update_csrf_logout_and_restart() {
     );
     let session = login(&first).await;
     let profile = json(call(&first, "GET", "/me", Some(&session), None, "").await).await;
-    assert_eq!(profile["display_name"], "Google Player");
+    assert_eq!(profile.get("display_name"), Some(&serde_json::Value::Null));
     assert!(uuid::Uuid::parse_str(profile["id"].as_str().unwrap()).is_ok());
     assert_eq!(
         call(
