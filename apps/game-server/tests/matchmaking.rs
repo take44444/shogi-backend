@@ -56,7 +56,8 @@ async fn writer_periodic_matching_progresses_without_another_join() {
                 .join_matchmaking(proto::JoinMatchmakingRequest {
                     user_id: user.into(),
                     ticket_id: ticket,
-                    pool: proto::RatingPool::TenMinute30 as i32
+                    pool: proto::RatingPool::TenMinute30 as i32,
+                    display_name: None,
                 })
                 .await
                 .unwrap()
@@ -161,6 +162,7 @@ async fn writer_periodic_matching_progresses_without_another_join() {
                 user_id: (*user).into(),
                 ticket_id: id.clone(),
                 pool: proto::RatingPool::Byoyomi30 as i32,
+                display_name: None,
             })
             .await
             .unwrap();

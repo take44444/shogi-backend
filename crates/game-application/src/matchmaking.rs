@@ -152,7 +152,28 @@ pub enum Participation {
     /// No waiting, matched or playing ticket. Rating may still be pending.
     Idle,
     /// One active ticket across both pools.
-    Active(Ticket),
+    Active {
+        /// The authenticated owner's ticket.
+        ticket: Ticket,
+        /// The players' admission snapshots, present only while matched.
+        players: Option<MatchedPlayers>,
+    },
+}
+/// Display information captured when a player joined the queue.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchedPlayer {
+    /// The authenticated nickname, absent for older admissions.
+    pub display_name: Option<String>,
+    /// The committed pool rating at admission, absent for unrated players.
+    pub rating: Option<i64>,
+}
+/// The two players in board order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchedPlayers {
+    /// The first player to move.
+    pub black: MatchedPlayer,
+    /// The second player to move.
+    pub white: MatchedPlayer,
 }
 /// Admission errors for which no successful response can be claimed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -191,6 +212,7 @@ pub trait MatchmakingRepository: Send + Sync {
         user: UserId,
         ticket: TicketId,
         pool: Pool,
+        display_name: Option<&str>,
     ) -> Result<JoinOutcome, MatchmakingError>;
     /// Returns this owner's active ticket, expiring waiting and matched state first.
     async fn current(&self, user: &UserId) -> Result<Participation, MatchmakingError>;

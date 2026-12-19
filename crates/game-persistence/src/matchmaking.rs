@@ -1,8 +1,9 @@
 use crate::{SeaOrmStore, corrupt, decode_id, encode_id, rating, schema::a, storage};
 use async_trait::async_trait;
 use game_application::matchmaking::{
-    HeartbeatSequence, JoinOutcome, MatchmakingError as MError, MatchmakingRepository,
-    Participation, RefusalReason, Ticket, TicketId, TicketState, Waiting, select_pair,
+    HeartbeatSequence, JoinOutcome, MatchedPlayer, MatchedPlayers, MatchmakingError as MError,
+    MatchmakingRepository, Participation, RefusalReason, Ticket, TicketId, TicketState, Waiting,
+    select_pair,
 };
 use game_application::{ApplicationError as Error, GameId, Participants, UserId};
 use rating_domain::{Pool, RatingState};
@@ -143,6 +144,7 @@ struct MatchedPair {
     pool: Pool,
     deadline: i64,
     starts: [RatingState; 2],
+    display_names: [Option<String>; 2],
 }
 async fn matched_pair(tx: &DatabaseTransaction, id: &GameId) -> Result<MatchedPair, Error> {
     let rows = tx
@@ -159,6 +161,7 @@ async fn matched_pair(tx: &DatabaseTransaction, id: &GameId) -> Result<MatchedPa
     let [black, white]: [QueryResult; 2] = rows.try_into().map_err(|_| Error::Corrupt)?;
     let mut tickets = Vec::new();
     let mut starts = Vec::new();
+    let mut display_names = Vec::new();
     let mut shared = None;
     for (row, side) in [(black, Player::Black), (white, Player::White)] {
         starts.push(
@@ -168,6 +171,7 @@ async fn matched_pair(tx: &DatabaseTransaction, id: &GameId) -> Result<MatchedPa
             )
             .map_err(corrupt)?,
         );
+        display_names.push(row.try_get("", "display_name").map_err(corrupt)?);
         let ticket = decode(row)?;
         let TicketState::Matched {
             game_id,
@@ -200,6 +204,7 @@ async fn matched_pair(tx: &DatabaseTransaction, id: &GameId) -> Result<MatchedPa
         pool,
         deadline,
         starts: starts.try_into().map_err(|_| Error::Corrupt)?,
+        display_names: display_names.try_into().map_err(|_| Error::Corrupt)?,
     })
 }
 async fn void_pair(tx: &DatabaseTransaction, id: &GameId) -> Result<(), Error> {
@@ -344,7 +349,13 @@ async fn begin(store: &SeaOrmStore) -> Result<DatabaseTransaction, Error> {
 
 #[async_trait]
 impl MatchmakingRepository for SeaOrmStore {
-    async fn join(&self, user: UserId, id: TicketId, pool: Pool) -> Result<JoinOutcome, MError> {
+    async fn join(
+        &self,
+        user: UserId,
+        id: TicketId,
+        pool: Pool,
+        display_name: Option<&str>,
+    ) -> Result<JoinOutcome, MError> {
         let tx = begin(self).await?;
         expire(&tx, Some(&user)).await?;
         if let Some(ticket) = read(&tx, &user, id).await? {
@@ -402,6 +413,7 @@ impl MatchmakingRepository for SeaOrmStore {
                 a("rating"),
                 a("completed"),
                 a("heartbeat_seq"),
+                a("display_name"),
             ]);
             values.extend([
                 time.into(),
@@ -409,6 +421,7 @@ impl MatchmakingRepository for SeaOrmStore {
                 rating.rating().into(),
                 (rating.completed() as i64).into(),
                 0_i64.into(),
+                display_name.map(str::to_owned).into(),
             ]);
         }
         tx.execute(insert.columns(columns).values_panic(values))
@@ -424,9 +437,28 @@ impl MatchmakingRepository for SeaOrmStore {
     async fn current(&self, user: &UserId) -> Result<Participation, MError> {
         let tx = begin(self).await?;
         expire(&tx, Some(user)).await?;
-        let result = active(&tx, user)
-            .await?
-            .map_or(Participation::Idle, Participation::Active);
+        let result = if let Some(ticket) = active(&tx, user).await? {
+            let players = if let TicketState::Matched { game_id, .. } = &ticket.state {
+                let pair = matched_pair(&tx, game_id).await?;
+                let [black, white] = pair.display_names;
+                let [black_start, white_start] = pair.starts;
+                Some(MatchedPlayers {
+                    black: MatchedPlayer {
+                        display_name: black,
+                        rating: black_start.rating(),
+                    },
+                    white: MatchedPlayer {
+                        display_name: white,
+                        rating: white_start.rating(),
+                    },
+                })
+            } else {
+                None
+            };
+            Participation::Active { ticket, players }
+        } else {
+            Participation::Idle
+        };
         tx.commit().await.map_err(storage)?;
         Ok(result)
     }

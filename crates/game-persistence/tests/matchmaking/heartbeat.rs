@@ -41,7 +41,13 @@ async fn heartbeat_retries_do_not_extend_and_expired_waiting_never_revives() {
             .state,
         TicketState::Expired
     );
-    assert!(!f.store.join(uid("one"), id, POOL).await.unwrap().created);
+    assert!(
+        !f.store
+            .join(uid("one"), id, POOL, None)
+            .await
+            .unwrap()
+            .created
+    );
     assert_eq!(
         f.store.current(&uid("one")).await.unwrap(),
         Participation::Idle
@@ -56,7 +62,7 @@ async fn terminal_heartbeats_survive_reconnect_without_creating_participation() 
     let refused = TicketId::new();
     let refusal = f
         .store
-        .join(uid("one"), refused, POOL)
+        .join(uid("one"), refused, POOL, None)
         .await
         .unwrap()
         .ticket;

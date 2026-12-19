@@ -6,13 +6,13 @@ async fn participation_is_global_and_refused_retries_remain_refused() {
     let f = Fixture::new().await;
     let first = TicketId::new();
     f.store
-        .join(user("black"), first, Pool::TenMinute30)
+        .join(user("black"), first, Pool::TenMinute30, None)
         .await
         .unwrap();
     let second = TicketId::new();
     let refused = f
         .store
-        .join(user("black"), second, Pool::Byoyomi30)
+        .join(user("black"), second, Pool::Byoyomi30, None)
         .await
         .unwrap();
     assert_eq!(
@@ -22,7 +22,7 @@ async fn participation_is_global_and_refused_retries_remain_refused() {
     f.store.cancel(&user("black"), first).await.unwrap();
     assert_eq!(
         f.store
-            .join(user("black"), second, Pool::Byoyomi30)
+            .join(user("black"), second, Pool::Byoyomi30, None)
             .await
             .unwrap(),
         refused
@@ -52,7 +52,7 @@ async fn admission_waits_for_application_and_freezes_the_new_committed_states() 
     let store = f.store.clone();
     let admission = tokio::spawn(async move {
         store
-            .join(user("black"), TicketId::new(), Pool::TenMinute30)
+            .join(user("black"), TicketId::new(), Pool::TenMinute30, None)
             .await
     });
     wait_for_blocked_transactions(&f, 2).await;
@@ -62,7 +62,7 @@ async fn admission_waits_for_application_and_freezes_the_new_committed_states() 
     assert!(admitted.created);
     let white_ticket = TicketId::new();
     f.store
-        .join(user("white"), white_ticket, Pool::TenMinute30)
+        .join(user("white"), white_ticket, Pool::TenMinute30, None)
         .await
         .unwrap();
     let next = f.store.tick(Pool::TenMinute30).await.unwrap().unwrap();

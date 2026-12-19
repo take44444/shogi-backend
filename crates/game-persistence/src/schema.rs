@@ -72,17 +72,26 @@ pub(crate) async fn initialize(db: &DatabaseConnection) -> Result<(), SchemaErro
             return Err(SchemaError::Corrupt);
         }
         let mut actual = schema_fingerprint(&tx).await?;
-        if !actual
-            .iter()
-            .any(|definition| definition.starts_with("column|outbox_events|legal_moves|"))
-        {
-            tx.execute(
-                Table::alter()
-                    .table(a("outbox_events"))
-                    .add_column(outbox_legal_moves_column()),
-            )
-            .await?;
-            actual = schema_fingerprint(&tx).await?;
+        for (table, prefix, column) in [
+            (
+                "outbox_events",
+                "column|outbox_events|legal_moves|",
+                outbox_legal_moves_column(),
+            ),
+            (
+                "matchmaking_tickets",
+                "column|matchmaking_tickets|display_name|",
+                crate::matchmaking_schema::display_name_column(),
+            ),
+        ] {
+            if !actual
+                .iter()
+                .any(|definition| definition.starts_with(prefix))
+            {
+                tx.execute(Table::alter().table(a(table)).add_column(column))
+                    .await?;
+                actual = schema_fingerprint(&tx).await?;
+            }
         }
         let probe = tx.begin().await?;
         let expected_schema = format!("game_expected_{}", uuid::Uuid::new_v4().simple());

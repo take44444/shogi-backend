@@ -19,6 +19,7 @@ pub async fn pair(
             user_id: (*user).into(),
             ticket_id: ticket.clone(),
             pool: proto::RatingPool::TenMinute30 as i32,
+            display_name: None,
         };
         let response = tokio::time::timeout(std::time::Duration::from_secs(15), async {
             loop {

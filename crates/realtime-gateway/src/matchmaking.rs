@@ -1,4 +1,4 @@
-use crate::{AuthError, ErrorBody, Gateway, one_header};
+use crate::{AuthError, ErrorBody, Gateway, auth::AuthenticatedPlayer, one_header};
 use axum::{
     Json, Router,
     extract::{Path, State, rejection::JsonRejection},
@@ -7,7 +7,6 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
-use game_application::UserId;
 use game_application::matchmaking::{HeartbeatSequence, TicketId};
 use game_application::rating::Pool;
 use game_grpc::proto;
@@ -47,6 +46,29 @@ struct Ticket {
     ready: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ready_deadline: Option<i64>,
+    /// Both players' admission details on a matched GET /matchmaking/me response.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    players: Option<Box<MatchedPlayers>>,
+}
+#[derive(Serialize, ToSchema)]
+struct MatchedPlayers {
+    black: MatchedPlayer,
+    white: MatchedPlayer,
+}
+#[derive(Serialize, ToSchema)]
+struct MatchedPlayer {
+    #[schema(required = true)]
+    display_name: Option<String>,
+    #[schema(required = true)]
+    rating: Option<i64>,
+}
+impl From<proto::MatchmakingPlayer> for MatchedPlayer {
+    fn from(player: proto::MatchmakingPlayer) -> Self {
+        Self {
+            display_name: player.display_name,
+            rating: player.rating,
+        }
+    }
 }
 #[derive(Serialize, ToSchema)]
 struct Current {
@@ -85,6 +107,19 @@ impl TryFrom<proto::MatchmakingTicket> for Ticket {
         ) {
             return Err(Status::data_loss("invalid ticket state"));
         }
+        let players = t
+            .players
+            .filter(|_| t.state == "matched")
+            .map(|players| {
+                let (Some(black), Some(white)) = (players.black, players.white) else {
+                    return Err(Status::data_loss("incomplete matched players"));
+                };
+                Ok(Box::new(MatchedPlayers {
+                    black: black.into(),
+                    white: white.into(),
+                }))
+            })
+            .transpose()?;
         Ok(Self {
             ticket_id: t.ticket_id,
             pool,
@@ -97,6 +132,7 @@ impl TryFrom<proto::MatchmakingTicket> for Ticket {
             code: t.refusal_reason,
             ready: t.ready,
             ready_deadline: t.ready_deadline,
+            players,
         })
     }
 }
@@ -127,7 +163,7 @@ async fn authenticate(
     gateway: &Gateway,
     headers: &HeaderMap,
     mutation: bool,
-) -> Result<UserId, AuthError> {
+) -> Result<AuthenticatedPlayer, AuthError> {
     if *gateway.shutdown.borrow() {
         return Err(AuthError::Unavailable);
     }
@@ -195,8 +231,8 @@ async fn join(
     headers: HeaderMap,
     body: Result<Json<Join>, JsonRejection>,
 ) -> Response {
-    let user = match authenticate(&gateway, &headers, true).await {
-        Ok(u) => u,
+    let player = match authenticate(&gateway, &headers, true).await {
+        Ok(player) => player,
         Err(e) => return e.into_response(),
     };
     let Ok(Json(body)) = body else {
@@ -213,9 +249,10 @@ async fn join(
         .games
         .client()
         .join_matchmaking(proto::JoinMatchmakingRequest {
-            user_id: user.as_str().into(),
+            user_id: player.user.as_str().into(),
             ticket_id: id.to_string(),
             pool,
+            display_name: Some(player.display_name),
         }))
     .await
     {
@@ -229,7 +266,7 @@ async fn join(
 #[utoipa::path(get,path="/matchmaking/me",responses((status=200,body=Current,description="Idle, waiting, matched or playing; GET does not renew the ticket"),(status=401,description="Authentication required"),(status=403,body=ErrorBody,description="Nickname required (JSON) or browser check failed (empty)"),(status=503,description="Storage unavailable")))]
 async fn current(State(gateway): State<Arc<Gateway>>, headers: HeaderMap) -> Response {
     let user = match authenticate(&gateway, &headers, false).await {
-        Ok(u) => u,
+        Ok(player) => player.user,
         Err(e) => return e.into_response(),
     };
     match rpc(gateway
@@ -261,7 +298,7 @@ async fn cancel(
     headers: HeaderMap,
 ) -> Response {
     let user = match authenticate(&gateway, &headers, true).await {
-        Ok(u) => u,
+        Ok(player) => player.user,
         Err(e) => return e.into_response(),
     };
     let Ok(id) = TicketId::parse(&id) else {
@@ -283,7 +320,7 @@ async fn ready(
     headers: HeaderMap,
 ) -> Response {
     let user = match authenticate(&gateway, &headers, true).await {
-        Ok(u) => u,
+        Ok(player) => player.user,
         Err(e) => return e.into_response(),
     };
     let Ok(id) = TicketId::parse(&id) else {
@@ -310,7 +347,7 @@ async fn heartbeat(
     body: Result<Json<Heartbeat>, JsonRejection>,
 ) -> Response {
     let user = match authenticate(&gateway, &headers, true).await {
-        Ok(u) => u,
+        Ok(player) => player.user,
         Err(e) => return e.into_response(),
     };
     let Ok(Json(body)) = body else {
@@ -337,7 +374,7 @@ async fn heartbeat(
 #[derive(OpenApi)]
 #[openapi(
     paths(join, current, cancel, ready, heartbeat),
-    components(schemas(Join, Heartbeat, Ticket, Current, ErrorBody, TicketResponse)),
+    components(schemas(Join, Heartbeat, Ticket, MatchedPlayers, MatchedPlayer, Current, ErrorBody, TicketResponse)),
     security(("session" = []), ("development_session" = [])),
     modifiers(&CookieSecurity)
 )]
