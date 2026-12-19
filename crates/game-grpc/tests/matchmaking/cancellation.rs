@@ -29,6 +29,7 @@ async fn matchmaking_rpc_validates_requests_and_recovers_durable_owner_scoped_re
         user_id: "one".into(),
         ticket_id: id.clone(),
         pool: proto::RatingPool::TenMinute30 as i32,
+        display_name: None,
     };
     for pool in [0, 99] {
         let mut invalid = request.clone();
@@ -144,6 +145,7 @@ async fn matchmaking_rpc_validates_requests_and_recovers_durable_owner_scoped_re
             user_id: "two".into(),
             ticket_id: other.clone(),
             pool: request.pool,
+            display_name: None,
         })
         .await
         .unwrap();

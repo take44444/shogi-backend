@@ -8,8 +8,9 @@ use super::*;
 async fn cross_pool_joins_and_multiple_matchers_have_one_durable_winner() {
     let f = Fixture::new().await;
     let (a, b) = tokio::join!(
-        f.store.join(uid("one"), TicketId::new(), POOL),
-        f.store.join(uid("one"), TicketId::new(), Pool::Byoyomi30)
+        f.store.join(uid("one"), TicketId::new(), POOL, None),
+        f.store
+            .join(uid("one"), TicketId::new(), Pool::Byoyomi30, None)
     );
     let results = [a.unwrap(), b.unwrap()];
     assert_eq!(results.iter().filter(|r| r.created).count(), 1);
@@ -36,7 +37,7 @@ async fn cross_pool_joins_and_multiple_matchers_have_one_durable_winner() {
     assert_eq!(f.count("rated_games").await, 1);
     assert_eq!(f.count("rating_slots").await, 2);
     assert!(
-        matches!(f.store.current(&uid("one")).await.unwrap(),Participation::Active(t) if matches!(t.state,TicketState::Playing {..}))
+        matches!(f.store.current(&uid("one")).await.unwrap(),Participation::Active { ticket: t, .. } if matches!(t.state,TicketState::Playing {..}))
     );
     let refusal = f
         .store
@@ -44,6 +45,7 @@ async fn cross_pool_joins_and_multiple_matchers_have_one_durable_winner() {
             uid("one"),
             TicketId::new(),
             if pool == POOL { Pool::Byoyomi30 } else { POOL },
+            None,
         )
         .await
         .unwrap();
@@ -117,7 +119,7 @@ async fn pair_failure_rolls_back_and_terminal_failure_preserves_both_active_tick
     assert_eq!(f.count("rating_slots").await, 2);
     assert_eq!(
         f.store
-            .join(uid("one"), TicketId::new(), POOL)
+            .join(uid("one"), TicketId::new(), POOL, None)
             .await
             .unwrap()
             .ticket
@@ -150,7 +152,7 @@ async fn expiry_after_rating_lock_wait_prevents_match() {
     assert_eq!(f.count("games").await, 0);
     assert_eq!(
         f.store
-            .join(uid("one"), one, POOL)
+            .join(uid("one"), one, POOL, None)
             .await
             .unwrap()
             .ticket
@@ -181,7 +183,7 @@ async fn widening_without_a_new_join_skips_an_incompatible_head() {
     assert!(record.participants.side(&uid("one")).is_ok());
     assert!(record.participants.side(&uid("two")).is_ok());
     assert!(
-        matches!(f.store.current(&uid("head")).await.unwrap(),Participation::Active(t) if matches!(t.state,TicketState::Waiting(_)))
+        matches!(f.store.current(&uid("head")).await.unwrap(),Participation::Active { ticket: t, .. } if matches!(t.state,TicketState::Waiting(_)))
     );
 }
 
@@ -194,10 +196,16 @@ async fn lost_observations_recover_and_worker_retries_preserve_the_next_match() 
     let f = Fixture::new().await;
     let one = TicketId::new();
     let two = TicketId::new();
-    let _ = f.store.join(uid("one"), one, POOL).await.unwrap();
+    let _ = f.store.join(uid("one"), one, POOL, None).await.unwrap();
     let recovered = SeaOrmStore::connect(f._db.url()).await.unwrap();
-    assert!(!recovered.join(uid("one"), one, POOL).await.unwrap().created);
-    f.store.join(uid("two"), two, POOL).await.unwrap();
+    assert!(
+        !recovered
+            .join(uid("one"), one, POOL, None)
+            .await
+            .unwrap()
+            .created
+    );
+    f.store.join(uid("two"), two, POOL, None).await.unwrap();
     let _ = f.store.tick(POOL).await.unwrap();
     recovered.ready(&uid("one"), one).await.unwrap();
     f.store.ready(&uid("two"), two).await.unwrap();
@@ -265,6 +273,6 @@ async fn lost_observations_recover_and_worker_retries_preserve_the_next_match() 
     );
     assert_eq!(f.count("rating_slots").await, 2);
     assert!(
-        matches!(f.store.current(&uid("one")).await.unwrap(),Participation::Active(t) if matches!(t.state,TicketState::Playing {ref game_id,..} if game_id==&next))
+        matches!(f.store.current(&uid("one")).await.unwrap(),Participation::Active { ticket: t, .. } if matches!(t.state,TicketState::Playing {ref game_id,..} if game_id==&next))
     );
 }

@@ -30,18 +30,25 @@ impl Fixture {
     }
     pub(super) async fn join(&self, user: &str, pool: Pool) -> TicketId {
         let id = TicketId::new();
-        assert!(self.store.join(uid(user), id, pool).await.unwrap().created);
+        assert!(
+            self.store
+                .join(uid(user), id, pool, None)
+                .await
+                .unwrap()
+                .created
+        );
         id
     }
     pub(super) async fn ready(&self, user: &str) {
-        let Participation::Active(ticket) = self.store.current(&uid(user)).await.unwrap() else {
+        let Participation::Active { ticket, .. } = self.store.current(&uid(user)).await.unwrap()
+        else {
             panic!("expected an active match");
         };
         self.store.ready(&uid(user), ticket.id).await.unwrap();
     }
 }
 pub(super) async fn active(store: &SeaOrmStore, user: &UserId) -> Ticket {
-    let Participation::Active(ticket) = store.current(user).await.unwrap() else {
+    let Participation::Active { ticket, .. } = store.current(user).await.unwrap() else {
         panic!("expected active participation for {user:?}");
     };
     ticket

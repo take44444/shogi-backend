@@ -43,7 +43,7 @@ impl proto::game_service_server::GameService for GameRpc {
         };
         let result = self
             .matchmaking
-            .join(user, ticket, pool)
+            .join(user, ticket, pool, request.display_name.as_deref())
             .await
             .map_err(matchmaking_status)?;
         Ok(Response::new(proto::JoinMatchmakingResponse {
@@ -63,7 +63,20 @@ impl proto::game_service_server::GameService for GameRpc {
             .map_err(matchmaking_status)?
         {
             Participation::Idle => None,
-            Participation::Active(ticket) => Some(ticket_message(ticket)),
+            Participation::Active { ticket, players } => {
+                let mut message = ticket_message(ticket);
+                message.players = players.map(|players| proto::MatchmakingPlayers {
+                    black: Some(proto::MatchmakingPlayer {
+                        display_name: players.black.display_name,
+                        rating: players.black.rating,
+                    }),
+                    white: Some(proto::MatchmakingPlayer {
+                        display_name: players.white.display_name,
+                        rating: players.white.rating,
+                    }),
+                });
+                Some(message)
+            }
         };
         Ok(Response::new(proto::MatchmakingCurrent { ticket }))
     }

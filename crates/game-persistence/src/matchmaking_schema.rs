@@ -4,6 +4,10 @@ use sea_orm::sea_query::{
 };
 use sea_orm::{ConnectionTrait, DatabaseTransaction, DbErr};
 
+pub(crate) fn display_name_column() -> ColumnDef {
+    ColumnDef::new(a("display_name")).text().to_owned()
+}
+
 pub(crate) async fn create(tx: &DatabaseTransaction) -> Result<(), DbErr> {
     let mut table = Table::create();
     table.table(a("matchmaking_tickets"));
@@ -37,6 +41,7 @@ pub(crate) async fn create(tx: &DatabaseTransaction) -> Result<(), DbErr> {
         .col(ColumnDef::new(a("side")).integer())
         .col(ColumnDef::new(a("matched_side")).integer())
         .col(ColumnDef::new(a("ready")).boolean())
+        .col(display_name_column())
         .primary_key(Index::create().col(a("user_id")).col(a("ticket_id")))
         .index(Index::create().unique().col(a("game_id")).col(a("side")))
         .index(

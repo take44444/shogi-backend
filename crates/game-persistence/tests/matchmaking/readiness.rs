@@ -102,7 +102,7 @@ async fn first_ready_is_durable_and_the_prospective_game_cannot_be_played() {
     );
     assert_eq!(
         f.store
-            .join(uid("one"), TicketId::new(), Pool::Byoyomi30)
+            .join(uid("one"), TicketId::new(), Pool::Byoyomi30, None)
             .await
             .unwrap()
             .ticket
@@ -178,7 +178,10 @@ async fn concurrent_confirmations_start_once_without_advance_consent() {
         assert_eq!(recovered.ready(user, ticket).await.unwrap(), current);
         assert_eq!(
             recovered.current(user).await.unwrap(),
-            Participation::Active(current)
+            Participation::Active {
+                ticket: current,
+                players: None,
+            }
         );
     }
     assert_eq!(f.count("games").await, 1);
@@ -215,7 +218,13 @@ async fn every_entry_point_expires_the_pair_and_stale_retries_leave_new_tickets_
         let next = TicketId::new();
         match operation {
             "join" => {
-                assert!(f.store.join(uid("one"), next, POOL).await.unwrap().created);
+                assert!(
+                    f.store
+                        .join(uid("one"), next, POOL, None)
+                        .await
+                        .unwrap()
+                        .created
+                );
             }
             "current" => {
                 assert_eq!(
@@ -251,7 +260,13 @@ async fn every_entry_point_expires_the_pair_and_stale_retries_leave_new_tickets_
         assert_eq!(voided_count, 2, "{operation}");
         no_game_artifacts(&f).await;
         if operation != "join" {
-            assert!(f.store.join(uid("one"), next, POOL).await.unwrap().created);
+            assert!(
+                f.store
+                    .join(uid("one"), next, POOL, None)
+                    .await
+                    .unwrap()
+                    .created
+            );
         }
         let other_next = f.join("two", Pool::Byoyomi30).await;
         let waiting_one = active(&f.store, &uid("one")).await;
@@ -270,7 +285,11 @@ async fn every_entry_point_expires_the_pair_and_stale_retries_leave_new_tickets_
             assert_eq!(f.store.ready(&uid(user), old).await.unwrap(), stored);
             assert_eq!(f.store.cancel(&uid(user), old).await.unwrap(), stored);
             assert_eq!(
-                f.store.join(uid(user), old, POOL).await.unwrap().ticket,
+                f.store
+                    .join(uid(user), old, POOL, None)
+                    .await
+                    .unwrap()
+                    .ticket,
                 stored
             );
         }
@@ -319,7 +338,7 @@ async fn the_database_deadline_is_exclusive_including_concurrent_rejoin() {
             let next = TicketId::new();
             let (ready, joined, tick) = tokio::join!(
                 f.store.ready(&owner, two),
-                f.store.join(uid("one"), next, Pool::Byoyomi30),
+                f.store.join(uid("one"), next, Pool::Byoyomi30, None),
                 f.store.tick(POOL),
             );
             assert!(matches!(ready.unwrap().state, TicketState::Voided { .. }));

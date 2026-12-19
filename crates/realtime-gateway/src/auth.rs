@@ -11,6 +11,11 @@ pub(crate) struct Session {
     pub(crate) user: UserId,
 }
 
+pub(crate) struct AuthenticatedPlayer {
+    pub(crate) user: UserId,
+    pub(crate) display_name: String,
+}
+
 #[derive(Clone)]
 pub(crate) struct AuthClient {
     client: Client,
@@ -88,7 +93,10 @@ impl AuthClient {
         found.ok_or(AuthError::Unauthorized)
     }
 
-    pub(crate) async fn authenticate(&self, cookie: &str) -> Result<UserId, AuthError> {
+    pub(crate) async fn authenticate(
+        &self,
+        cookie: &str,
+    ) -> Result<AuthenticatedPlayer, AuthError> {
         let response = self
             .client
             .get(self.me.clone())
@@ -120,15 +128,13 @@ impl AuthClient {
         let profile: Profile =
             serde_json::from_slice(&bytes).map_err(|_| AuthError::Unavailable)?;
         let user = UserId::new(profile.id).map_err(|_| AuthError::Unavailable)?;
-        if profile.display_name.is_none() {
-            return Err(AuthError::NicknameRequired);
-        }
-        Ok(user)
+        let display_name = profile.display_name.ok_or(AuthError::NicknameRequired)?;
+        Ok(AuthenticatedPlayer { user, display_name })
     }
 
     pub(crate) async fn recheck(&self, session: &Session) -> Result<(), AuthError> {
-        let user = self.authenticate(&session.cookie).await?;
-        if user == session.user {
+        let player = self.authenticate(&session.cookie).await?;
+        if player.user == session.user {
             Ok(())
         } else {
             Err(AuthError::Unauthorized)

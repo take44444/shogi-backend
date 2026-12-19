@@ -217,6 +217,18 @@ async fn authenticated_matchmaking_recovers_requests_and_rejects_cross_site_or_f
     assert_eq!(early.status(), reqwest::StatusCode::OK);
     assert_eq!(early.json::<Value>().await.unwrap()["state"], "cancelled");
     let opponent = services.login("opponent").await;
+    let raw = Database::connect(services.game_database.url())
+        .await
+        .unwrap();
+    raw.execute_raw(Statement::from_sql_and_values(
+        DbBackend::Postgres,
+        "INSERT INTO rating_states (user_id, pool, rating, completed)
+         VALUES ($1, 'byoyomi_30', 1524, 1)",
+        [opponent.id.clone().into()],
+    ))
+    .await
+    .unwrap();
+    raw.close().await.unwrap();
     let mut endpoints = Vec::new();
     for browser in [&services.viewer, &opponent] {
         let endpoint = format!(
@@ -237,6 +249,18 @@ async fn authenticated_matchmaking_recovers_requests_and_rejects_cross_site_or_f
         );
         endpoints.push(endpoint);
     }
+    services.set_nickname(&opponent, "renamed").await;
+    assert_eq!(
+        http.put(&endpoints[1])
+            .header("cookie", opponent.cookie())
+            .header("origin", &services.origin)
+            .json(&json!({"pool":"byoyomi_30"}))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        reqwest::StatusCode::OK
+    );
     let resumed = http
         .get(format!("{}/matchmaking/me", services.origin))
         .header("cookie", services.viewer.cookie())
@@ -247,6 +271,7 @@ async fn authenticated_matchmaking_recovers_requests_and_rejects_cross_site_or_f
         .await
         .unwrap();
     assert_eq!(resumed["state"], "waiting");
+    assert!(resumed["ticket"].get("players").is_none());
     assert_eq!(
         resumed["ticket"]["ticket_id"].as_str(),
         endpoints[0].rsplit('/').next()
@@ -314,6 +339,36 @@ async fn authenticated_matchmaking_recovers_requests_and_rejects_cross_site_or_f
     assert_eq!(current["state"], "matched");
     assert_eq!(current["ticket"]["ready"], false);
     assert!(current["ticket"]["ready_deadline"].is_i64());
+    let opponent_current = http
+        .get(format!("{}/matchmaking/me", services.origin))
+        .header("cookie", opponent.cookie())
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    let viewer_side = current["ticket"]["side"].as_str().unwrap();
+    let opponent_side = opponent_current["ticket"]["side"].as_str().unwrap();
+    assert_ne!(viewer_side, opponent_side);
+    let players = json!({
+        (viewer_side): {"display_name": "viewer", "rating": null},
+        (opponent_side): {"display_name": "opponent", "rating": 1524}
+    });
+    assert_eq!(current["ticket"]["players"], players);
+    assert_eq!(opponent_current["ticket"]["players"], players);
+    let foreign_current = http
+        .get(format!("{}/matchmaking/me", services.origin))
+        .header("cookie", services.black.cookie())
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(foreign_current["state"], "playing");
+    assert_ne!(foreign_current["ticket"]["game_id"], game.as_str());
+    assert!(foreign_current["ticket"].get("players").is_none());
     assert_eq!(
         services
             .client
@@ -338,7 +393,9 @@ async fn authenticated_matchmaking_recovers_requests_and_rejects_cross_site_or_f
         .json::<Value>()
         .await
         .unwrap();
-    assert_eq!(tracked, current["ticket"]);
+    let mut current_ticket = current["ticket"].clone();
+    current_ticket.as_object_mut().unwrap().remove("players");
+    assert_eq!(tracked, current_ticket);
     let cancel = http
         .delete(&endpoints[0])
         .header("cookie", services.viewer.cookie())
@@ -406,6 +463,16 @@ async fn authenticated_matchmaking_recovers_requests_and_rejects_cross_site_or_f
     assert_eq!(playing["game_id"], game.as_str());
     assert!(playing.get("ready").is_none());
     assert!(playing.get("ready_deadline").is_none());
+    let playing_current = http
+        .get(format!("{}/matchmaking/me", services.origin))
+        .header("cookie", opponent.cookie())
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    assert_eq!(playing_current["ticket"], playing);
     let snapshot = services
         .client
         .clone()
@@ -531,6 +598,7 @@ async fn matchmaking_checks_cookie_origin_and_input_before_admission() {
     for body in [
         json!({"pool":"unknown"}),
         json!({"pool":"ten_minute_30","user_id":services.black.id}),
+        json!({"pool":"ten_minute_30","display_name":"spoofed"}),
     ] {
         assert_eq!(
             http.put(&endpoint)

@@ -335,7 +335,7 @@ async fn upgrade(
         Err(_) => return StatusCode::UNAUTHORIZED.into_response(),
     };
     let user = match gateway.auth.authenticate(&cookie).await {
-        Ok(user) => user,
+        Ok(player) => player.user,
         Err(error) => return error.into_response(),
     };
     match gateway.games.check_access(game.as_str(), &user).await {

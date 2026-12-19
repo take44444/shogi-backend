@@ -1,4 +1,9 @@
-use game_application::{ApplicationError as Error, DomainEvent, OutboxRepository};
+use game_application::{
+    ApplicationError as Error, DomainEvent, OutboxRepository, UserId,
+    matchmaking::{
+        MatchedPlayer, MatchedPlayers, MatchmakingRepository, Participation, TicketState,
+    },
+};
 use game_persistence::{PostgresOutbox, SeaOrmStore};
 use pg_test_support::TestDatabase;
 use sea_orm::{ConnectionTrait, Database, DatabaseConnection, DbBackend, Statement};
@@ -55,6 +60,7 @@ async fn changed_required_schema_is_rejected_without_modifying_schema_or_data() 
         "ALTER TABLE rating_applications DROP COLUMN delta_black",
         "DROP INDEX matchmaking_active_user",
         "ALTER TABLE matchmaking_tickets DROP COLUMN heartbeat_seq",
+        "ALTER TABLE matchmaking_tickets ALTER COLUMN display_name TYPE VARCHAR",
     ] {
         let database = TestDatabase::new().await;
         SeaOrmStore::connect(database.url())
@@ -154,6 +160,50 @@ async fn version_nine_upgrade_preserves_pending_legacy_move_events() {
     store.close().await.unwrap();
     queue.mark_published(&pending).await.unwrap();
     assert!(queue.next_pending().await.unwrap().is_none());
+    raw.close().await.unwrap();
+}
+
+#[traceability::targets(game_persistence::SeaOrmStore::connect)]
+#[tokio::test]
+async fn version_nine_upgrade_preserves_matched_players_without_names() {
+    let database = TestDatabase::new().await;
+    let raw = Database::connect(database.url()).await.unwrap();
+    raw.execute_unprepared(include_str!("fixtures/schema-v9.sql"))
+        .await
+        .unwrap();
+    raw.execute_unprepared(
+        "INSERT INTO matchmaking_tickets
+            (user_id, ticket_id, pool, state, prospective_game_id, matched_side, ready,
+             ready_deadline, enqueued_at, expires_at, rating, completed, heartbeat_seq)
+         VALUES
+            ('black', '00000000-0000-4000-8000-000000000001', 'ten_minute_30', 'matched',
+             'game', 1, false, 9223372036854775807, 1, 2, 1517, 1, 0),
+            ('white', '00000000-0000-4000-8000-000000000002', 'ten_minute_30', 'matched',
+             'game', 2, false, 9223372036854775807, 1, 2, NULL, 0, 0)",
+    )
+    .await
+    .unwrap();
+    let store = SeaOrmStore::connect(database.url()).await.unwrap();
+    let expected = MatchedPlayers {
+        black: MatchedPlayer {
+            display_name: None,
+            rating: Some(1517),
+        },
+        white: MatchedPlayer {
+            display_name: None,
+            rating: None,
+        },
+    };
+    for user in ["black", "white"] {
+        let Participation::Active { ticket, players } =
+            store.current(&UserId::new(user).unwrap()).await.unwrap()
+        else {
+            panic!("expected a matched ticket for {user}");
+        };
+        assert!(matches!(ticket.state, TicketState::Matched { .. }));
+        assert_eq!(players.as_ref(), Some(&expected));
+    }
+    store.close().await.unwrap();
     raw.close().await.unwrap();
 }
 

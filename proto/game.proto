@@ -244,7 +244,7 @@ message MatchmakingRequest {
   // Client-generated UUID, retained on retries.
   string ticket_id = 2;
 }
-// Only the pool and request identity are supplied by the caller.
+// The trusted caller supplies the authenticated profile and requested pool.
 message JoinMatchmakingRequest {
   // Authenticated owner claim.
   string user_id = 1;
@@ -252,6 +252,8 @@ message JoinMatchmakingRequest {
   string ticket_id = 2;
   // Supported nonzero rating pool.
   RatingPool pool = 3;
+  // Authenticated display name captured at admission, if available.
+  optional string display_name = 4;
 }
 // An ordered heartbeat. Preserve the sequence on retransmission.
 message HeartbeatMatchmakingRequest {
@@ -298,6 +300,24 @@ message MatchmakingTicket {
   optional bool ready = 10;
   // Exclusive readiness deadline in database epoch milliseconds, only while matched.
   optional int64 ready_deadline = 11;
+  // Present on GetMatchmaking while the owner awaits readiness.
+  MatchmakingPlayers players = 12;
+}
+
+// Display information for both players in board order.
+message MatchmakingPlayers {
+  // The first player to move.
+  MatchmakingPlayer black = 1;
+  // The second player to move.
+  MatchmakingPlayer white = 2;
+}
+
+// A player's display information as of admission.
+message MatchmakingPlayer {
+  // Authenticated nickname, absent for older admissions.
+  optional string display_name = 1;
+  // Committed pool rating, absent for unrated players.
+  optional int64 rating = 2;
 }
 
 // Immutable game clock settings in integer milliseconds.

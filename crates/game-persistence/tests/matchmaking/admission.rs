@@ -11,7 +11,7 @@ async fn durable_retry_refusal_and_cancel_before_join_survive_reconnect() {
     let refused = TicketId::new();
     let r = f
         .store
-        .join(uid("one"), refused, Pool::Byoyomi30)
+        .join(uid("one"), refused, Pool::Byoyomi30, None)
         .await
         .unwrap();
     assert_eq!(
@@ -22,7 +22,7 @@ async fn durable_retry_refusal_and_cancel_before_join_survive_reconnect() {
     f.store.cancel(&uid("one"), first).await.unwrap();
     assert_eq!(
         f.store
-            .join(uid("one"), refused, Pool::Byoyomi30)
+            .join(uid("one"), refused, Pool::Byoyomi30, None)
             .await
             .unwrap(),
         r
@@ -33,7 +33,7 @@ async fn durable_retry_refusal_and_cancel_before_join_survive_reconnect() {
     for pool in Pool::ALL {
         assert_eq!(
             restarted
-                .join(uid("one"), early, pool)
+                .join(uid("one"), early, pool, None)
                 .await
                 .unwrap()
                 .ticket
@@ -53,14 +53,14 @@ async fn durable_retry_refusal_and_cancel_before_join_survive_reconnect() {
     );
     assert_eq!(
         restarted
-            .join(uid("one"), refused, Pool::Byoyomi30)
+            .join(uid("one"), refused, Pool::Byoyomi30, None)
             .await
             .unwrap(),
         r
     );
     let next = f.join("one", POOL).await;
     assert_eq!(
-        f.store.join(uid("one"), next, Pool::Byoyomi30).await,
+        f.store.join(uid("one"), next, Pool::Byoyomi30, None).await,
         Err(MatchmakingError::PoolConflict)
     );
     f.store.cancel(&uid("one"), first).await.unwrap();
