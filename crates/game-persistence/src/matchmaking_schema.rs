@@ -38,10 +38,10 @@ pub(crate) async fn create(tx: &DatabaseTransaction) -> Result<(), DbErr> {
         table.col(ColumnDef::new(a(name)).big_integer());
     }
     table
-        .col(display_name_column())
         .col(ColumnDef::new(a("side")).integer())
         .col(ColumnDef::new(a("matched_side")).integer())
         .col(ColumnDef::new(a("ready")).boolean())
+        .col(display_name_column())
         .primary_key(Index::create().col(a("user_id")).col(a("ticket_id")))
         .index(Index::create().unique().col(a("game_id")).col(a("side")))
         .index(
